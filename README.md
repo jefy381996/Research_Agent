@@ -342,6 +342,31 @@ above it.
 
 It now reports nothing, and runs in CI.
 
+### One spacing scale
+
+Underneath the alignment was a quieter problem. The stylesheet used
+**thirty-three different pixel values** for padding, margin and gap, and only
+a third of them sat on any scale at all: 13 in one place, 15 in another, 17
+in a third, with 5, 9 and 11 scattered through the rest. Each was reasonable
+on its own and none of them agreed with any other, which is what "it looks
+slightly cheap and I cannot say why" usually turns out to be.
+
+There are now **thirteen**, and they are a scale:
+
+    2  4  6  8  12  16  20  24  28  32  40  48  64
+
+Two-pixel steps where the eye can tell them apart, four through the middle,
+eight once the gaps are large enough that four stops reading as a change.
+283 declarations moved onto it, none by more than two pixels.
+
+And two tiers of box rather than four. The card types had arrived at four
+different paddings separately — `16px`, `16px 20px`, `20px`, `20px 24px` —
+so a card now takes `--pad-card`, a panel of prose takes `--pad-panel`, and a
+bar takes `--pad-bar`. Each is wider than it is tall by one step, because
+text wants more room at its sides than above it.
+
+`tests/test_spacing_scale.py` holds the line.
+
 Two things it is careful not to claim. It measures geometry, not beauty — a
 page can be perfectly aligned and still look wrong. And it only sees what is
 on screen: an element scrolled below the fold has a rectangle that happily

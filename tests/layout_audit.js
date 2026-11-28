@@ -169,8 +169,16 @@ const AUDIT = () => {
     const ps = getComputedStyle(parent);
     if (ps.display !== "flex" && ps.display !== "inline-flex" && ps.display !== "grid") continue;
     if (ps.flexDirection === "column") continue;
-    // Only those actually on the same line.
-    const line = kids.filter((k) => Math.abs(k.r.top - kids[0].r.top) < kids[0].r.height);
+    /* Only those actually on the same line. Allowing a whole element height
+       of slack put a tall wrapped chip and the chip on the line below it in
+       the same "row", and then reported their centres as misaligned - which
+       they are, because they are not in a row at all. Two things share a
+       line when their vertical extents genuinely overlap. */
+    const first = kids[0];
+    const line = kids.filter((k) => {
+      const overlap = Math.min(k.r.bottom, first.r.bottom) - Math.max(k.r.top, first.r.top);
+      return overlap >= Math.min(k.r.height, first.r.height) * 0.6;
+    });
     if (line.length < 2) continue;
     const centres = line.map((k) => k.r.top + k.r.height / 2);
     const spread = Math.max(...centres) - Math.min(...centres);
@@ -260,8 +268,12 @@ const AUDIT = () => {
       if (col.length < 3) continue;
       const gaps = [];
       for (let i = 1; i < col.length; i++) gaps.push(col[i].top - col[i - 1].bottom);
+      /* A grid with fractional track sizes rounds one row a pixel or two
+         differently from the next, which is the browser and not the design.
+         A real inconsistency is a step of the scale, and the smallest step
+         is four. */
       const spread = Math.max(...gaps) - Math.min(...gaps);
-      if (spread > 2) say("uneven-gaps", group, `gaps from ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)}px`);
+      if (spread > 3.5) say("uneven-gaps", group, `gaps from ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)}px`);
     }
   }
 
@@ -287,7 +299,21 @@ const AUDIT = () => {
 
     for (const v of VIEWS) {
       await page.evaluate((x) => show(x), v);
-      await page.waitForTimeout(500);
+      /* Measure a settled page. Cards arrive on a stagger, and an element
+         caught halfway through its entrance is a few pixels above where it
+         will end up - which reads as a row whose centres do not line up,
+         intermittently, for no reason anybody could find. Wait for every
+         animation that ends to have ended; the ones that never end (the
+         sheet behind the page, a pulsing dot) are left out of the count. */
+      await page.waitForFunction(() => {
+        const live = document.getAnimations().filter((a) => {
+          if (a.playState !== "running") return false;
+          const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : {};
+          return t.iterations !== Infinity;
+        });
+        return live.length === 0;
+      }, null, { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(250);
       const found = await page.evaluate(AUDIT);
       checked += 1;
       for (const f of found) all.push({ screen: screen.name, view: v, ...f });
