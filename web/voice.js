@@ -230,8 +230,6 @@
       return { kind: "exit" };
     if (/^(?:repeat|say (?:that )?again|again|what did you say)$/.test(s))
       return { kind: "repeat" };
-    if (/\b(?:dark|night) mode\b/.test(s)) return { kind: "theme", arg: "dark" };
-    if (/\b(?:light|day) mode\b/.test(s)) return { kind: "theme", arg: "light" };
 
     // "show me the measurements", "go to properties", "open my data"
     const nav = s.match(/^(?:show|open|go to|take me to|switch to|view)\s+(?:me\s+)?(?:the\s+)?(.+)$/);

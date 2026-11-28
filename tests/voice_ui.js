@@ -59,8 +59,6 @@ const COMMANDS = [
   ["stop", "silence", undefined],
   ["be quiet", "silence", undefined],
   ["say that again", "repeat", undefined],
-  ["dark mode", "theme", "dark"],
-  ["light mode", "theme", "light"],
   ["stop listening", "exit", undefined],
   // these are questions, not commands, and must fall through
   ["what capacity do silicon anodes reach", null, undefined],

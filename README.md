@@ -303,6 +303,51 @@ The agent adds five more files, used only when **Agent** mode is on:
 
 | Part | File | What it does |
 |---|---|---|
+## One palette, and one height
+
+The interface is dark, and only dark. A light theme was a second palette to
+keep correct, a second set of contrast figures to check, and a second thing
+for a demo to get wrong. Graphene is carbon; carbon on a lit screen is a
+dark interface.
+
+Every control a finger lands on is `--ctl` tall — 44px where the browser
+reports a coarse pointer, 40px where it reports a fine one. Which applies is
+decided by the input device rather than the width of the window, because a
+tablet held in two hands is 1024 pixels wide and is still being poked with a
+thumb.
+
+`tests/layout_audit.js` measures nine screen sizes, from a 320px phone to a
+1920px desktop, across all nine sections — 81 measurements — and reports:
+
+| | |
+|---|---|
+| **overflow** | anything past the edge of the window |
+| **small-target** | controls under the size the pointing device needs |
+| **row-centres** | controls side by side whose centres do not line up |
+| **ragged-left/right** | cards in a column with different edges |
+| **short-bar** | a filled bar stopping short of its column |
+| **clipped** | text overflowing the box it was given |
+| **tiny-text** | anything under 11px |
+| **icon-sizes** | icons of different sizes in the same place |
+| **overlap** | two things a finger can hit in the same place |
+| **uneven-gaps** | unequal spacing between sibling cards |
+
+It found 298 real faults the first time it ran. The composer held three
+different control heights — 37, 48 and 56 — bottom-aligned so nothing lined
+up with anything, and the Ask button's label wrapped onto two lines at 320px
+and was then squeezed narrower than the word "Ask". A hundred and fifty-eight
+controls were too small for a thumb. The measurements pane overflowed its
+window at exactly 1024px. The empty state was 200px narrower than the cards
+above it.
+
+It now reports nothing, and runs in CI.
+
+Two things it is careful not to claim. It measures geometry, not beauty — a
+page can be perfectly aligned and still look wrong. And it only sees what is
+on screen: an element scrolled below the fold has a rectangle that happily
+overlaps the bar at the bottom of the window, which is not a fault, so the
+audit asks whether a finger put on a control would actually reach it.
+
 ## Speaking and listening
 
 One way, and nobody is asked to choose it.

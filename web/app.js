@@ -795,7 +795,6 @@ function runVoiceCommand(cmd) {
     case "silence": Voice.shutUp(); vbar(true, "Stopped."); return true;
     case "exit": stopVoice(); return true;
     case "repeat": voiceSay(VOICE.last || "I have not said anything yet."); return true;
-    case "theme": applyTheme(cmd.arg); voiceSay(`${cmd.arg} mode.`); return true;
     case "view": {
       show(cmd.arg);
       const label = document.querySelector(`.sitem[data-view="${cmd.arg}"]`);
@@ -3293,44 +3292,7 @@ $("nbs").addEventListener("click", (e) => {
   paintNotebook();
 });
 
-/* ── theme, palette, keyboard ───────────────────────────── */
-try { const s = localStorage.getItem("gba.theme"); if (s) document.documentElement.dataset.theme = s; }
-catch (e) {}
-/* What theme is actually showing right now: an explicit choice if one has
-   been made, otherwise whatever the operating system asked for.
-
-   This used to be decided by comparing the computed background colour against
-   the string "rgb(7,9,16)". The dark background is #07090D, which is
-   rgb(7,9,13), so the comparison never matched, the toggle always chose dark,
-   and once dark there was no way back to light. Read the state, do not
-   infer it from a pixel. */
-function currentTheme() {
-  const set = document.documentElement.dataset.theme;
-  if (set === "light" || set === "dark") return set;
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark" : "light";
-}
-
-function applyTheme(next) {
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("gba.theme", next); } catch (e) {}
-  const btn = $("theme");
-  if (btn) {
-    btn.setAttribute("aria-pressed", String(next === "dark"));
-    btn.title = next === "dark" ? "Switch to light" : "Switch to dark";
-  }
-  // The canvases read their colours from the stylesheet once per frame, but
-  // a paused one needs telling.
-  window.dispatchEvent(new CustomEvent("gba:theme", { detail: next }));
-}
-
-$("theme").addEventListener("click", () => {
-  // Cross-fade the whole page rather than snapping between palettes.
-  document.documentElement.classList.add("theming");
-  setTimeout(() => document.documentElement.classList.remove("theming"), 620);
-  applyTheme(currentTheme() === "dark" ? "light" : "dark");
-});
-applyTheme(currentTheme());
+/* ── palette, keyboard ─────────────────────────── */
 
 let palItems = [], palIdx = 0;
 const openPal = () => { $("palbd").hidden = false; $("pal").hidden = false;

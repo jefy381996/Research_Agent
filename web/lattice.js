@@ -344,7 +344,6 @@
   else setTimeout(begin, 120);
 
   // Repainted once when the palette changes, rather than watched per frame.
-  window.addEventListener("gba:theme", () => { project(); paintSheet(); });
 
   /* Parallax, gentle enough to read as depth rather than as a toy. It writes
      one transform at most once a frame and never reads layout, so it stays
