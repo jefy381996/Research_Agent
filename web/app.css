@@ -2,39 +2,53 @@
 
 :root{
   color-scheme:dark;
-  /* Graphite and conduction, and only ever dark.
-     Graphene is carbon, and carbon on a lit screen is a dark interface; the
-     light theme was a second palette to keep correct, a second set of
-     contrast figures to check, and a second thing for a demo to get wrong.
-     Every pairing below was measured against WCAG AA rather than judged by
-     eye, and the accent is the colour of a carrier moving through the sheet.
-     Colour is reserved for state and for data; nothing is tinted to
-     decorate. */
-  --bg:#0A0C10; --bg-2:#0D1015;
-  --surf:#12161C; --surf-2:#181D25; --surf-3:#212832;
-  --ink:#E8EBF0; --ink-2:#99A2B0; --ink-3:#6A7381;
-  --line:#1D232C; --line-2:#2C343F;
-  --acc:#4FD3EC; --acc-2:#4FD3EC; --acc-hi:#7BE2F5; --acc-ink:#04141A;
-  --acc-fill:#17808F; --acc-fill-ink:#FFFFFF; --acc-fill-hi:#146F7D;
-  --acc-soft:rgba(79,211,236,.10); --acc-soft-2:rgba(79,211,236,.20);
-  --acc-glow:rgba(79,211,236,.24);
+  /* Mineral: the colours graphite actually comes in.
+
+     Graphite is warm where it is thick and cool-silver where it is
+     burnished, so the page is warm charcoal and every raised surface is
+     cooler - a temperature shift no generator picks, and the single thing
+     that most separates this from the blue-black every dark product ships.
+
+     The only hue in the interface is molybdenite, the metallic blue-grey
+     graphite occurs with in the ore. It carries links, active state and
+     focus; it is a neutral with a hue rather than an accent.
+
+     Copper appears on the primary action and on nothing else, which is why
+     it reads as the thing you can do. It sits dE 39 from the flag colour -
+     a different colour at a glance rather than a shade of the same one -
+     because an action a tired reader can mistake for a warning is a defect
+     and not a preference.
+
+     Everything else is left to state and to data. Nothing is tinted to
+     decorate, and every pairing below was measured against WCAG AA rather
+     than judged by eye. */
+  --bg:#131210; --bg-2:#171613;
+  --surf:#1B1F21; --surf-2:#232829; --surf-3:#2C3235;
+  --ink:#E9ECEC; --ink-2:#9BA3A6; --ink-3:#6E7679;
+  --line:#252A2C; --line-2:#343B3E;
+  /* molybdenite: links, active state, focus */
+  --acc:#8EBBDC; --acc-hi:#A9CDE8; --acc-ink:#0D1113;
+  /* copper: the primary action, and nothing else */
+  --acc-fill:#9C6B3A; --acc-fill-ink:#FFFFFF; --acc-fill-hi:#85582F;
+  --acc-soft:rgba(142,187,220,.09); --acc-soft-2:rgba(142,187,220,.18);
+  --acc-glow:rgba(142,187,220,.20);
   --acc-wash:var(--acc-soft); --acc-wash-2:var(--acc-soft-2);
-  --focus:#4FD3EC;
-  --flag:#FF8A80; --flag-wash:rgba(255,138,128,.10);
-  --good:#5FD39B;
-  --lattice:rgba(153,162,176,.12);
-  --lattice-line:rgba(153,162,176,.30);
-  --lattice-node:rgba(153,162,176,.40);
-  --lattice-glow:#4FD3EC;
-  --anim-lit:220,245,252; --anim-dark:8,18,24; --anim-edge:79,211,236;
-  --c1:#6FA8F5; --c2:#F0905C; --c3:#4FC9AE; --c0:#5A6472;
-  --b1:#0B4150; --b2:#12687C; --b3:#2E9FB8; --b4:#6BD8EE;
-  --track:#1A2028;
+  --focus:#8EBBDC;
+  --flag:#F08189; --flag-wash:rgba(240,129,137,.10);
+  --good:#7FB48C;
+  /* the sheet behind the page, in carbon */
+  --lattice-line:rgba(150,160,168,.24);
+  --lattice-node:rgba(150,160,168,.32);
+  --lattice-glow:#8EBBDC;
+  /* data, where colour is allowed to mean something */
+  --c1:#7FB2D9; --c2:#C08A4E; --c3:#7FB48C; --c0:#6E7679;
+  --b1:#2E3C45; --b2:#44677A; --b3:#5F93AD; --b4:#8EBBDC;
+  --track:#232829;
   --grain:.05;
-  --sh-1:0 1px 2px rgba(0,0,0,.6);
-  --sh-2:0 1px 2px rgba(0,0,0,.6),0 12px 30px -12px rgba(0,0,0,.85);
-  --sh-3:0 2px 12px rgba(0,0,0,.7),0 40px 90px -24px rgba(0,0,0,.95);
-  --sh-acc:0 10px 32px -12px var(--acc-glow);
+  --sh-1:0 1px 2px rgba(0,0,0,.55);
+  --sh-2:0 1px 2px rgba(0,0,0,.55),0 12px 30px -12px rgba(0,0,0,.8);
+  --sh-3:0 2px 12px rgba(0,0,0,.65),0 40px 90px -24px rgba(0,0,0,.92);
+  --sh-acc:0 10px 32px -14px rgba(0,0,0,.7);
   --r-s:8px; --r-m:14px; --r-l:22px;
   --display:"Newsreader",Georgia,"Times New Roman",serif;
   --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -253,7 +267,7 @@ input[type=number]{font-family:var(--mono)}
 .cite{appearance:none;border:0;cursor:pointer;background:var(--acc-wash);color:var(--acc);
   font:600 11.5px var(--mono);border-radius:4px;padding:2px 6px;margin:0 2px;vertical-align:1px;
   transition:var(--t-fast)}
-.cite:hover{background:var(--acc-fill);color:var(--acc-fill-ink)}
+.cite:hover{background:var(--acc);color:var(--acc-ink)}
 
 .srcs{display:grid;gap:12px}
 .src{display:grid;grid-template-columns:26px 1fr;gap:12px;padding:var(--pad-card);cursor:pointer;
@@ -522,8 +536,8 @@ table.g td.num{text-align:right;font-family:var(--mono);font-size:12.5px}
   border:1px solid var(--line);border-radius:999px;padding:6px 16px;
   font:500 12px var(--sans);color:var(--ink-2);transition:var(--t-fast)}
 .exfilters button:hover{color:var(--ink);border-color:var(--ink-3)}
-.exfilters button[aria-pressed="true"]{background:var(--acc-fill);border-color:var(--acc-fill);
-  color:var(--acc-fill-ink)}
+.exfilters button[aria-pressed="true"]{background:var(--surf-3);border-color:var(--acc);
+  color:var(--acc)}
 .exgroup{margin-bottom:32px}
 .exgroup h3{font:600 12px var(--sans);color:var(--ink-3);letter-spacing:.04em;
   margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
@@ -874,10 +888,11 @@ body::after{
 table.g thead th{background:var(--surf)}
 
 /* ── the mark ─────────────────────────────────────────────── */
-.mark{background:var(--acc-fill);box-shadow:var(--sh-acc);border-radius:9px;
-  transition:transform var(--t) var(--e-out),box-shadow var(--t) var(--e-out)}
-.mark::after{background:var(--acc-fill-ink);opacity:.95}
-.mark::before{background:var(--acc-fill-ink);opacity:.55}
+.mark{background:var(--surf-3);border:1px solid var(--line-2);
+  box-shadow:none;border-radius:9px;
+  transition:transform var(--t) var(--e-out),border-color var(--t) var(--e-out)}
+.mark::after{background:var(--acc);opacity:.95}
+.mark::before{background:var(--acc);opacity:.5}
 .sbrand:hover .mark{transform:rotate(-6deg) scale(1.06)}
 
 /* ── navigation ───────────────────────────────────────────── */
@@ -963,8 +978,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
   color:var(--ink)}
 .cite,.src .n{border-radius:6px}
 .fi[aria-pressed="true"]{background:var(--acc-soft);color:var(--acc)}
-.exfilters button[aria-pressed="true"]{background:var(--acc-fill);border-color:var(--acc-fill);
-  color:var(--acc-fill-ink);box-shadow:var(--sh-acc)}
+.exfilters button[aria-pressed="true"]{background:var(--surf-3);border-color:var(--acc);
+  color:var(--acc);box-shadow:none}
 .chips button:hover{border-color:var(--acc);color:var(--acc);
   box-shadow:var(--sh-1);background:var(--acc-soft)}
 .crel button:hover{background:var(--acc-soft)}
@@ -1024,7 +1039,8 @@ body{background:
   transition:background var(--t) var(--e-out),color var(--t) var(--e-out)}
 .mode .ic{width:13px;height:13px;stroke-width:1.8}
 .mode:hover{color:var(--ink-2)}
-.mode[aria-checked="true"]{background:var(--acc-fill);color:var(--acc-fill-ink);
+.mode[aria-checked="true"]{background:var(--surf-3);color:var(--acc);
+  box-shadow:inset 0 0 0 1px var(--acc-soft-2);
   box-shadow:var(--sh-acc)}
 .chint{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .hintline{transition:opacity var(--t) var(--e-out)}
@@ -1277,7 +1293,7 @@ body{background:
 .agentchip{display:inline-flex!important;align-items:center;gap:8px}
 .agentchip .ic{width:13px;height:13px;color:var(--acc);
   stroke-width:1.7;flex:0 0 auto}
-.mode.replayonly[aria-checked="true"]{background:var(--acc-fill);color:var(--acc-fill-ink)}
+.mode.replayonly[aria-checked="true"]{background:var(--surf-3);color:var(--acc)}
 
 /* ═══════════ the plain-words primer on each data screen ═══════════ */
 .primer{position:relative;margin:0 0 20px;padding:var(--pad-panel);
@@ -1402,8 +1418,8 @@ html.booting .hero .badge i{transform-origin:left center;
   animation:rise-in var(--t-slow) var(--e-out) both}
 .handoff b{color:var(--ink);font-weight:600}
 .handoff .hio{flex:0 0 auto;display:grid;place-items:center;
-  width:24px;height:24px;border-radius:7px;background:var(--acc-fill);
-  color:var(--acc-fill-ink);margin-top:-2px}
+  width:24px;height:24px;border-radius:7px;background:var(--surf-3);
+  color:var(--acc);margin-top:-2px}
 .handoff .hio .ic{width:14px;height:14px;stroke-width:1.9}
 .turn.continued{margin-top:-6px}
 @media(max-width:640px){
@@ -1483,7 +1499,7 @@ html.booting .hero .badge i{transform-origin:left center;
   width:var(--ctl);height:var(--ctl);
   border-radius:50%;display:grid;place-items:center;padding:0}
 .btn.icon.mic .ic{width:19px;height:19px;stroke-width:1.7;position:relative}
-.btn.icon.mic[aria-pressed="true"]{background:var(--acc-fill);color:var(--acc-fill-ink);
+.btn.icon.mic[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink);
   border-color:var(--acc);box-shadow:var(--sh-acc)}
 .miclive{position:absolute;inset:0;border-radius:50%;pointer-events:none;
   border:1.5px solid var(--acc);opacity:0}
