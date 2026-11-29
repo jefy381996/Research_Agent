@@ -72,7 +72,28 @@ const read = (page) => page.evaluate(() => {
       text: r.textContent.trim(),
     })),
     canvasesInStage: window.__host.querySelectorAll("canvas").length,
+    cov: parseFloat(getComputedStyle(document.querySelector(".cvd"))
+      .getPropertyValue("--cov") || "0"),
+    grains: [...document.querySelectorAll(".cvd-i")].map(
+      (g) => getComputedStyle(g).transform),
+    merged: document.querySelector(".cvd").classList.contains("is-sheet"),
   };
+});
+
+/* How much of the surface the islands actually cover, read off the screen
+   rather than off the number the code believes. Every grain is a hexagon of
+   known size scaled by its own transform, so the area it covers is the area
+   of that hexagon times the square of its scale - which is the quantity a
+   growth is measured by, and the one thing a screenshot cannot check. */
+const area = (page) => page.evaluate(() => {
+  let sum = 0;
+  for (const g of document.querySelectorAll(".cvd-i")) {
+    const m = new DOMMatrix(getComputedStyle(g).transform);
+    const scale = Math.hypot(m.a, m.b);           // rotation does not change area
+    const box = g.getBoundingClientRect();
+    sum += scale * scale * (box.width || 1);
+  }
+  return Math.round(sum);
 });
 
 (async () => {
@@ -89,6 +110,21 @@ const read = (page) => page.evaluate(() => {
     check("the stage draws no canvas", s.canvasesInStage === 0,
       `${s.canvasesInStage} canvas(es) in the stage`);
 
+    /* ---- the film growing ------------------------------------------
+       The picture is a chemical vapour deposition: islands nucleate on a
+       surface, grow out with their own grain orientations, and merge into
+       one continuous sheet. Coverage is how far the growth has got, so
+       coverage has to be how far the agent has got - and the only way to
+       tell is to measure the area, because a stage that never grows looks
+       exactly like one that does in a still. */
+    check("there is a surface with islands on it",
+      s.grains.length >= 8, `${s.grains.length} island(s)`);
+    check("islands are placed by transform, so growing one repaints nothing",
+      s.grains.every((g) => g === "none" || g.startsWith("matrix")),
+      JSON.stringify(s.grains.slice(0, 2)));
+    check("the first step has already put something down",
+      s.cov > 0 && s.cov < 0.5, String(s.cov));
+
     await page.evaluate(() => window.__a.step("Searching the measurements"));
     await page.waitForTimeout(80);
     s = await read(page);
@@ -99,11 +135,22 @@ const read = (page) => page.evaluate(() => {
     check("only the newest step is live",
       s.rows.filter((r) => r.state === "now").length === 1);
 
+    const grown0 = await area(page);
     const before = s.p;
+    const cov0 = s.cov;
     await page.evaluate(() => window.__a.step("Reading the source sentences"));
     await page.waitForTimeout(80);
     s = await read(page);
     check("the line advances with each step", s.p > before, `${before} -> ${s.p}`);
+    check("and so does the coverage", s.cov > cov0, `${cov0} -> ${s.cov}`);
+    check("the surface is never finished while the agent is still working",
+      s.cov < 1 && !s.merged, `${s.cov}, merged=${s.merged}`);
+    // The growth transition is long on purpose: the islands are still
+    // widening while the agent is quiet, which is the point of it.
+    await page.waitForTimeout(1200);
+    const grown1 = await area(page);
+    check("the islands are measurably wider than they were",
+      grown1 > grown0, `${grown0} -> ${grown1}`);
     check("the line stops at the live step, not past it", s.p < 1, String(s.p));
     check("the line is drawn by a transform",
       /matrix\(1, 0, 0, 0?\.\d+/.test(s.railScaleY), s.railScaleY);
@@ -114,6 +161,24 @@ const read = (page) => page.evaluate(() => {
     check("finishing closes the line", s.p === 1, String(s.p));
     check("nothing is left live when it is done",
       s.rows.every((r) => r.state === "done"), JSON.stringify(s.rows.map((r) => r.state)));
+    check("and the grains have met, so the film is continuous",
+      s.merged && s.cov === 1, `${s.cov}, merged=${s.merged}`);
+    /* Two different numbers, and the difference is the point. The inline
+       style is where each island is being sent; the computed style is
+       where it has got to. They disagree for five seconds after the agent
+       finishes, which is why the screen is still moving then. */
+    const ends = await page.evaluate(() => [...document.querySelectorAll(".cvd-i")]
+      .map((g) => {
+        const target = /scale\(([\d.]+)\)/.exec(g.style.transform);
+        const m = new DOMMatrix(getComputedStyle(g).transform);
+        return { to: target ? Number(target[1]) : 0,
+                 at: Math.round(Math.hypot(m.a, m.b) * 1000) / 1000 };
+      }));
+    check("every island is sent somewhere, none left at nothing",
+      ends.every((e) => e.to > 0.3), JSON.stringify(ends.map((e) => e.to)));
+    check("and they are still on their way there, so the screen is not frozen",
+      ends.some((e) => e.at < e.to - 0.01),
+      JSON.stringify(ends.slice(-3)));
 
     await page.evaluate(() => { window.__a.step("after stop"); window.__a.stop(); });
     const n = (await read(page)).rows.length;
@@ -172,6 +237,8 @@ const read = (page) => page.evaluate(() => {
     const running = await page.evaluate(
       () => document.getAnimations().filter((a) => a.playState === "running").length);
     check("nothing is animating with motion off", running === 0, `${running} running`);
+    check("but the surface is still covered with motion off",
+      (await read(page)).cov > 0, String((await read(page)).cov));
     await ctx.close();
   }
 

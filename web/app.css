@@ -43,6 +43,13 @@
   --lattice-flake:rgba(173,196,214,.42);
   --lattice-glow-soft:rgba(142,187,220,.075);
   --lattice-glow-far:rgba(142,187,220,.022);
+  /* a growing film: a grain, its edge, and what both become
+     once the grains have met and the film is continuous */
+  --grain-fill:rgba(142,187,220,.07);
+  --grain-edge:rgba(142,187,220,.42);
+  --grain-sheet:rgba(142,187,220,.13);
+  --grain-merged:rgba(142,187,220,.17);
+  --grain-feed:rgba(169,205,232,.10);
   /* data, where colour is allowed to mean something */
   --c1:#7FB2D9; --c2:#C08A4E; --c3:#7FB48C; --c0:#6E7679;
   --b1:#2E3C45; --b2:#44677A; --b3:#5F93AD; --b4:#8EBBDC;
@@ -93,12 +100,13 @@
      response to anything and so runs on its own clock:
        --t-amb   the sheets arriving, once, at the start
        --t-reg   two sheets sliding into a new registration
+       --t-grow  an island of graphene widening while the agent works
      Staggers are capped: --stag per step, never more than --stag-n
      steps, so a list of fifty cards costs the same as a list of six. */
   --e-out:cubic-bezier(.2,.78,.26,1);
   --e-io:cubic-bezier(.4,0,.6,1);
   --t-fast:120ms; --t:160ms; --t-slow:200ms;
-  --t-amb:900ms; --t-reg:1400ms;
+  --t-amb:900ms; --t-reg:1400ms; --t-grow:5200ms;
   --stag:20ms; --stag-n:5;
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -1322,6 +1330,46 @@ body{background:
   transition:opacity var(--t-slow) var(--e-out),height var(--t-slow) var(--e-out),
              margin var(--t-slow) var(--e-out)}
 .research.settled{opacity:0;height:0;margin:0;overflow:hidden}
+
+/* ---- the film growing ------------------------------------------------
+   Graphene is grown by chemical vapour deposition: carbon lands on a metal
+   surface, islands nucleate, each grows out with its own grain orientation,
+   and the film is done when they have met. Coverage is the standard measure
+   of how far a growth has got, so coverage is the progress bar.
+   Fourteen small shapes, one transform each per step, and a transition long
+   enough that they are still growing when the next step arrives - so the
+   screen is never still while the agent is quiet. No canvas, no loop. */
+.cvd{position:relative;width:min(560px,100%);height:104px;overflow:hidden;
+  border-radius:12px;border:1px solid var(--line);background:var(--surf);
+  --cov:0;
+  animation:fade-in var(--t-slow) var(--e-out) both}
+.cvd-i{position:absolute;width:112px;height:112px;margin:0;
+  transform:translate(-50%,-50%) scale(0);
+  transition:transform var(--t-grow) var(--e-out);
+  will-change:transform}
+.cvd-i svg{width:100%;height:100%;display:block;overflow:visible}
+.cvd-i polygon{fill:var(--grain-fill);stroke:var(--grain-edge);stroke-width:1.1;
+  vector-effect:non-scaling-stroke}
+/* The grains have met: the boundaries between them stop being edges and the
+   surface reads as one sheet. */
+.cvd.is-sheet .cvd-i polygon{stroke:var(--grain-merged);fill:var(--grain-sheet)}
+.cvd.is-sheet .cvd-i{transition:transform var(--t-grow) var(--e-out)}
+/* carbon arriving */
+.cvd-feed{position:absolute;top:-40%;left:-60%;width:46%;height:180%;
+  background:linear-gradient(100deg,transparent,var(--grain-feed),transparent);
+  transform:translate3d(0,0,0) rotate(14deg);will-change:transform;
+  animation:cvd-feed 4.2s var(--e-io) infinite}
+@keyframes cvd-feed{
+  from{transform:translate3d(0,0,0) rotate(14deg)}
+  to  {transform:translate3d(360%,0,0) rotate(14deg)}}
+@media(max-width:780px){
+  .cvd{height:76px}
+  .cvd-i{width:84px;height:84px}
+}
+@media(prefers-reduced-motion:reduce){
+  .cvd-i{transition:none}
+  .cvd-feed{animation:none;opacity:0}
+}
 
 .rsteps{position:relative;list-style:none;margin:0;padding:2px 0 2px 28px;
   width:min(560px,100%);display:grid}
