@@ -2470,6 +2470,19 @@ function foldForPhone() {
 
 window.matchMedia("(max-width:780px)").addEventListener("change", foldForPhone);
 
+/* Every dot that meant "something is happening" becomes the structure. */
+function hexspinAll(root) {
+  if (!window.HexSpin) return;
+  for (const el of (root || document).querySelectorAll("[data-hexspin]")) {
+    const live = el.classList.contains("live");
+    const svg = HexSpin.replace(el);
+    if (svg) {
+      svg.removeAttribute("data-hexspin");
+      svg.classList.toggle("live", live);
+    }
+  }
+}
+
 function show(v) {
   // The two sheets re-register to this section's own angle, so moving
   // between sections turns the crystal rather than sliding a panel.
@@ -2487,6 +2500,7 @@ function show(v) {
   if (v === "mydata") paintMine();
   if (v === "brief") paintBrief();
   foldForPhone();
+  hexspinAll();
   syncAppBar();
 
   // Say in plain words what the screen is, before the data arrives.
@@ -2790,6 +2804,7 @@ async function ask(question, opts = {}) {
     <div class="out"></div>`;
   $("thread").appendChild(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  hexspinAll(turn);
 
   const a = build(question);
 
@@ -3461,6 +3476,10 @@ async function loadData() {
   wireVoice();
   wireMobile();
   markNew();
+  // show() is only reached when somebody changes section, and the first
+  // screen is whichever one the markup leaves unhidden - so the dots that
+  // ship in the page have to be replaced here, once, at the start.
+  hexspinAll();
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();
@@ -3702,13 +3721,14 @@ async function askAgent(question, opts = {}) {
       ? handoffBanner(opts.from, opts.why || "")
       : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
     + `<div class="research" aria-hidden="true"></div>
-    <details class="steps" open><summary><span class="sdot live"></span>
+    <details class="steps" open><summary><span class="sdot live" data-hexspin></span>
       <span class="slabel">Thinking</span>
       <svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></summary>
       <div class="body"></div></details>
     <div class="out"></div>`;
   $("thread").appendChild(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  hexspinAll(turn);
 
   const body = turn.querySelector(".steps .body");
   const label = turn.querySelector(".slabel");

@@ -1066,7 +1066,39 @@ body{background:
   transition:transform var(--t) var(--e-out)}
 .steps[open] summary .ic{transform:rotate(180deg)}
 .steps .body{padding:0 16px 12px}
-.sdot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:0 0 7px;
+/* ── the sign that something is happening ──────────────────────────────
+   One hexagon with six around it: the unit cell of graphene repeated once,
+   which is the smallest piece of the sheet that still looks like the
+   sheet. It turns as a whole while each cell counters it slightly and the
+   brightness runs round the ring, so it reads as a structure turning in
+   depth rather than a shape spinning on a page.
+
+   Nothing is drawn per frame - one small SVG and three animations on
+   transform and opacity, which is the same rule as everything else here. */
+.hexspin{width:18px;height:18px;flex:0 0 auto;display:block;overflow:visible}
+.hexspin polygon{fill:none;stroke:var(--acc);stroke-width:2.1;
+  stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.hexspin-ring{transform-origin:24px 24px;transform-box:view-box}
+.hexspin-mid{transform-origin:24px 24px;transform-box:view-box;opacity:.5}
+.hexspin-cell{transform-origin:24px 24px;transform-box:view-box;opacity:.28}
+
+/* Only the live one turns; at rest it is the same structure, still. */
+.hexspin.live .hexspin-ring{animation:hex-turn 3.6s linear infinite}
+.hexspin.live .hexspin-mid{animation:hex-breathe 1.9s var(--e-io) infinite}
+.hexspin.live .hexspin-cell{
+  animation:hex-light 1.8s var(--e-io) infinite;
+  animation-delay:calc(var(--k, 0) * -0.3s)}
+@keyframes hex-turn{to{transform:rotate(360deg)}}
+@keyframes hex-breathe{0%,100%{opacity:.28;transform:scale(.88)}
+  50%{opacity:.85;transform:scale(1.06)}}
+@keyframes hex-light{0%,100%{opacity:.2}35%{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  .hexspin.live .hexspin-ring,.hexspin.live .hexspin-mid,
+  .hexspin.live .hexspin-cell{animation:none}
+  .hexspin.live .hexspin-cell{opacity:.6}}
+
+.sdot{width:9px;height:9px;background:var(--acc);flex:0 0 9px;
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 10px var(--acc-glow)}
 .sdot.live{animation:beat 1.1s var(--e-io) infinite}
 @keyframes beat{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.72)}}
@@ -1568,7 +1600,8 @@ html.booting .hero .badge i{transform-origin:left center;
   animation:rise-in var(--t) var(--e-out) both}
 .vbar .vtext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
-.vdot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--acc);
+.vdot{flex:0 0 auto;width:9px;height:9px;background:var(--acc);
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 12px var(--acc-glow);animation:beat 1.1s var(--e-io) infinite}
 @media(max-width:640px){
   .vbar{padding:8px 16px;font-size:13px}
