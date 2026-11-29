@@ -311,7 +311,10 @@ input[type=number]{font-family:var(--mono)}
   /* one line, centred, growing downwards from there - which is why this row
      is bottom-aligned rather than centre-aligned */
   padding:calc((var(--ctl) - 1.5 * 15px) / 2) 0}
-.cbox textarea:focus{background:none}
+/* The box around it already shows focus. A second ring inside the first
+   reads as a field within a field. */
+.cbox textarea:focus,.cbox textarea:focus-visible{
+  background:none;box-shadow:none;outline:none;border-color:transparent}
 .chint{display:flex;gap:12px;align-items:center;margin-top:8px;font-size:11.5px;color:var(--ink-3)}
 
 /* ── charts ─────────────────────────────────────────────── */
@@ -1143,6 +1146,14 @@ body{background:
   /* Twenty filter pills wrapping down a narrow column was five hundred
      pixels of controls before a single measurement. One row that swipes
      sideways keeps every one of them reachable and costs one row. */
+  /* The question had the microphone and the Ask button beside it, which on
+     a phone left it about half the width - so four words wrapped and the
+     box grew tall over almost nothing. The question takes the whole row
+     and the two controls drop beneath it, which is both more room to
+     write and fewer lines to read back. */
+  .cbox{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+  .cbox textarea{flex:1 1 100%;min-width:0}
+
   .exfilters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
     margin-bottom:16px;padding-bottom:4px;
     scrollbar-width:none;-webkit-overflow-scrolling:touch;
