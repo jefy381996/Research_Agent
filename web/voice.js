@@ -923,6 +923,11 @@
     isSpeaking: () => state === "speaking",
     wantsToListen: () => want,
     canInterrupt: () => bargeIn,
+    /* The loudness of the room, as the engine already computes it for
+       deciding whether anybody is talking. Exposed so the membrane in the
+       voice bar can be driven by the actual microphone rather than by a
+       guess: one number, read once a frame, no second analyser. */
+    level,
     micIsOpen,
     state: () => state,
     onState: (fn) => { onState = fn; },

@@ -55,11 +55,20 @@ const ADD_TURN = () => {
     "still marked: " + await page.evaluate(() =>
       [...document.querySelectorAll("[data-hexspin]")].map((e) => e.className).join(", ")));
 
-  check("the voice bar carries the structure, not a dot",
+  /* The voice bar used to carry this spinner. It carries a membrane now -
+     a thing that follows the microphone - which says more in that one place
+     than "working" did. The spinner belongs where nothing is being heard. */
+  check("the voice bar carries a membrane rather than a spinner or a dot",
     await page.evaluate(() => {
       const bar = document.getElementById("vbar");
-      return !!bar.querySelector(".hexspin") && !bar.querySelector(".vdot");
+      return !!bar.querySelector(".vmem .vmem-r")
+        && !bar.querySelector(".hexspin") && !bar.querySelector(".vdot");
     }));
+
+  /* Everything below needs something that is actually working, so there has
+     to be a turn on the page. */
+  check("a turn added after the page loaded gets the structure",
+    await page.evaluate(ADD_TURN) === 1);
 
   /* ── the structure is the unit cell ────────────────────────────────── */
   const shape = await page.evaluate(() => {
@@ -76,16 +85,7 @@ const ADD_TURN = () => {
   check("every cell has six sides", shape && shape.sides.length === 1 && shape.sides[0] === 6,
     JSON.stringify(shape && shape.sides));
 
-  /* ── a hidden bar costs nothing ────────────────────────────────────── */
-  check("while the voice bar is closed the structure is not running",
-    await page.evaluate(() => {
-      const s = document.querySelector("#vbar .hexspin-ring");
-      return !!s && s.getBoundingClientRect().height === 0;
-    }), "the bar should still be hidden at this point");
-
   /* ── it is really turning ──────────────────────────────────────────── */
-  await page.evaluate(() => { document.getElementById("vbar").hidden = false; });
-  await sleep(150);
   const live = await page.evaluate(() => {
     const s = document.querySelector(".hexspin.live .hexspin-ring");
     return s ? getComputedStyle(s).transform : "none";
@@ -124,10 +124,6 @@ const ADD_TURN = () => {
     props.length > 0 && props.every((p) => p === "transform" || p === "opacity"),
     props.join(", "));
 
-  /* ── a new turn gets one too ───────────────────────────────────────── */
-  check("a turn added after the page loaded gets the structure",
-    await page.evaluate(ADD_TURN) === 1);
-
   /* ── running it twice does not stack two of them ───────────────────── */
   const before = await page.evaluate(() => document.querySelectorAll(".hexspin").length);
   await page.evaluate(() => { hexspinAll(); hexspinAll(); });
@@ -158,8 +154,8 @@ const ADD_TURN = () => {
   await quiet.waitForFunction(() => window.DATA && window.DATA.rows && window.DATA.rows.length > 0,
     null, { timeout: 90000 });
   await sleep(700);
-  await quiet.evaluate(() => { document.getElementById("vbar").hidden = false; });
-  await sleep(150);
+  await quiet.evaluate(ADD_TURN);
+  await sleep(200);
   const calm = await quiet.evaluate(() => {
     const s = document.querySelector(".hexspin.live");
     if (!s) return null;

@@ -769,11 +769,25 @@ function paintBrief() {
   markNew();
 }
 
-function vbar(show, text) {
+/* The membrane in the voice bar. Built once, told what is happening, and
+   handed the engine's own microphone level to follow while it listens. */
+let MEM = null;
+function membrane() {
+  if (!MEM && window.Membrane) MEM = Membrane.mount($("vmem"));
+  return MEM;
+}
+
+function vbar(show, text, state) {
   const bar = $("vbar");
   if (!bar) return;
   bar.hidden = !show;
   if (text !== undefined) $("vtext").textContent = text;
+  const m = membrane();
+  if (!m) return;
+  if (!show) { m.stop(); return; }
+  if (state) {
+    m.state(state, state === "listening" && window.Voice ? Voice.level : null);
+  }
 }
 
 function voiceSay(text, then) {
@@ -792,7 +806,7 @@ function voiceAfterAnswer(sentence) {
 
 function runVoiceCommand(cmd) {
   switch (cmd.kind) {
-    case "silence": Voice.shutUp(); vbar(true, "Stopped."); return true;
+    case "silence": Voice.shutUp(); vbar(true, "Stopped.", "thinking"); return true;
     case "exit": stopVoice(); return true;
     case "repeat": voiceSay(VOICE.last || "I have not said anything yet."); return true;
     case "view": {
@@ -878,7 +892,7 @@ function heard(transcript) {
   // The most recent one is kept and asked as soon as the engine is free.
   if (VOICE.busy) {
     VOICE.pending = question;
-    vbar(true, `One moment — then: ${question}`);
+    vbar(true, `One moment — then: ${question}`, "thinking");
     return;
   }
   runHeard(question);
@@ -901,20 +915,33 @@ function runHeard(question) {
 function startVoice() {
   const can = Voice.supported();
   if (!can.listen) {
-    vbar(true, can.why);
+    vbar(true, can.why, "thinking");
     markMic(false);
     return;
   }
   VOICE.on = true;
   markMic(true);
-  vbar(true, "Listening…");
+  vbar(true, "Listening…", "listening");
   Voice.listen({
-    onPartial: (text) => vbar(true, text),
+    onPartial: (text) => vbar(true, text, "listening"),
     onHeard: heard,
     onState: (state, detail) => {
-      if (state === "listening" && !VOICE.busy) vbar(true, "Listening…");
-      if (state === "hearing") vbar(true, "I can hear you\u2026");
-      if (state === "thinking") vbar(true, "Working out what you said\u2026");
+      /* The engine changes state on its own - it starts speaking when the
+         answer arrives and goes back to listening when it stops - so the
+         membrane follows this rather than only the places that set the
+         text. Listening is the one state with something real to follow:
+         it is handed the engine's own microphone level. */
+      const m = membrane();
+      if (m) {
+        if (state === "speaking") m.state("speaking");
+        else if (state === "listening" || state === "hearing") {
+          m.state("listening", window.Voice ? Voice.level : null);
+        } else if (state === "thinking") m.state("thinking");
+        else if (state === "off") m.stop();
+      }
+      if (state === "listening" && !VOICE.busy) vbar(true, "Listening…", "listening");
+      if (state === "hearing") vbar(true, "I can hear you\u2026", "listening");
+      if (state === "thinking") vbar(true, "Working out what you said\u2026", "thinking");
       if (state === "error") {
         const why = detail === "not-allowed"
           ? "Microphone blocked. Allow it in the address bar to ask out loud."
@@ -922,7 +949,7 @@ function startVoice() {
           : detail === "could-not-restart"
             ? "Listening stopped and would not restart. Press the microphone again."
           : `Listening stopped: ${detail}`;
-        vbar(true, why);
+        vbar(true, why, "thinking");
         if (detail === "not-allowed") stopVoice();
       }
     },
@@ -3480,6 +3507,9 @@ async function loadData() {
   // screen is whichever one the markup leaves unhidden - so the dots that
   // ship in the page have to be replaced here, once, at the start.
   hexspinAll();
+  // Built now rather than when a conversation starts, so the bar is whole
+  // the instant it appears instead of filling in on its first frame.
+  membrane();
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();

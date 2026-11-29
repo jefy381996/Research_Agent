@@ -1690,7 +1690,7 @@ html.booting .hero .badge i{transform-origin:left center;
 
 /* the live transcript, sitting on the composer rather than in the thread:
    it is what the microphone currently believes, not part of the record */
-.vbar{display:flex;align-items:center;gap:12px;max-width:1040px;
+.vbar{display:flex;align-items:center;gap:16px;max-width:1040px;
   margin:0 auto;padding:8px 28px;
   font:450 13.5px/1.5 var(--sans);color:var(--ink-2);
   animation:rise-in var(--t) var(--e-out) both}
@@ -1699,8 +1699,55 @@ html.booting .hero .badge i{transform-origin:left center;
 .vdot{flex:0 0 auto;width:9px;height:9px;background:var(--acc);
   clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 12px var(--acc-glow);animation:beat 1.1s var(--e-io) infinite}
+
+/* ---- the membrane ----------------------------------------------------
+   A sheet of graphene stretched over a hole is a real object and a famous
+   one, and because it is a drumhead rather than a string its modes are
+   inharmonic: 1, 1.593, 2.136, 2.296, 2.917, which are zeros of Bessel
+   functions rather than whole numbers. That is what makes a struck sheet
+   sound like a sheet, and it is why these five rings move at the ratios
+   they do and settle at different speeds.
+   While it is listening, --lvl is written once a frame from the real
+   microphone level and every ring follows it. Nothing else here moves
+   except by transform and opacity. */
+.vmem{position:relative;flex:0 0 auto;width:62px;height:62px;--lvl:0}
+.vmem-r{position:absolute;inset:0;display:block;
+  transform:scale(calc(var(--r) + var(--lvl) * var(--g)));
+  opacity:calc(var(--o) * (.34 + var(--lvl) * .66));
+  transition:transform var(--lag) linear,opacity var(--lag) linear;
+  will-change:transform}
+.vmem-r svg{width:100%;height:100%;display:block;overflow:visible}
+.vmem-r polygon{fill:none;stroke:var(--acc);stroke-width:1.3;
+  vector-effect:non-scaling-stroke}
+
+/* Speaking: the sheet is radiating rather than being driven, so it rings
+   on its own - each mode at its own rate, which is what keeps it from
+   reading as a pulse. */
+.vmem[data-state="speaking"] .vmem-r{
+  transition:none;
+  animation:vmem-ring var(--beat) var(--e-io) infinite alternate;
+  animation-delay:calc(min(var(--n),var(--stag-n)) * -0.21s)}
+@keyframes vmem-ring{
+  from{transform:scale(calc(var(--r) * .92));opacity:calc(var(--o) * .45)}
+  to  {transform:scale(calc(var(--r) * 1.16));opacity:var(--o)}}
+
+/* Working out what was said: one slow swell, no mode structure, because
+   nothing is driving it. */
+.vmem[data-state="thinking"] .vmem-r{
+  transition:none;
+  animation:vmem-wait 2.4s var(--e-io) infinite alternate;
+  animation-delay:calc(min(var(--n),var(--stag-n)) * -0.3s)}
+@keyframes vmem-wait{
+  from{transform:scale(calc(var(--r) * .97));opacity:calc(var(--o) * .35)}
+  to  {transform:scale(calc(var(--r) * 1.05));opacity:calc(var(--o) * .8)}}
+
+@media(prefers-reduced-motion:reduce){
+  .vmem-r{transition:none}
+  .vmem[data-state="speaking"] .vmem-r,
+  .vmem[data-state="thinking"] .vmem-r{animation:none;opacity:var(--o)}}
 @media(max-width:640px){
-  .vbar{padding:8px 16px;font-size:13px}
+  .vbar{padding:8px 16px;font-size:13px;gap:12px}
+  .vmem{width:48px;height:48px}
 }
 @media(prefers-reduced-motion:reduce){
   .vdot,.btn.icon.mic[aria-pressed="true"] .miclive{animation:none}
