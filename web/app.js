@@ -1380,6 +1380,9 @@ function mountPrimer(view, host) {
          What am I looking at?</button>`
     : primerHTML(view);
   host.prepend(wrap.firstElementChild);
+  // The explainer is built after the section opened, so it has to be told
+  // to fold itself rather than waiting to be asked on the way in.
+  foldForPhone();
 }
 
 document.addEventListener("click", (e) => {
@@ -1404,6 +1407,7 @@ document.addEventListener("click", (e) => {
     const wrap = document.createElement("div");
     wrap.innerHTML = primerHTML(view);
     show.replaceWith(wrap.firstElementChild);
+    foldForPhone();
     try { localStorage.removeItem(primerKey(view)); } catch (err) {}
   }
 });
@@ -2404,6 +2408,68 @@ function animateBlocks(root) {
 }
 
 /* ── views ──────────────────────────────────────────────── */
+/* On a phone the filter rail took the top two hundred pixels and the
+   explainer took everything below it, so a screen of measurements opened on
+   no measurements. Both fold, and both say so, and neither folds on a
+   screen with room for them. */
+function foldForPhone() {
+  const phone = window.matchMedia("(max-width:780px)").matches;
+  const view = document.querySelector(".view:not([hidden])");
+  if (!view) return;
+
+  const rail = view.querySelector(".rail");
+  if (rail) {
+    let t = view.querySelector(".railtoggle");
+    if (!t) {
+      t = document.createElement("button");
+      t.type = "button";
+      t.className = "btn railtoggle";
+      t.setAttribute("aria-expanded", "false");
+      t.addEventListener("click", () => {
+        const open = rail.classList.toggle("folded") === false;
+        t.setAttribute("aria-expanded", String(open));
+        t.textContent = open ? "Hide filters" : "Filters";
+      });
+      const head = view.querySelector(".pane-h");
+      if (head) head.appendChild(t);
+    }
+    rail.classList.toggle("folded", phone);
+    t.textContent = phone ? "Filters" : "Hide filters";
+    t.setAttribute("aria-expanded", String(!phone));
+  }
+
+  for (const primer of view.querySelectorAll(".primer")) {
+    let more = primer.querySelector(".foldmore");
+    if (!more) {
+      more = document.createElement("button");
+      more.type = "button";
+      more.className = "lnk foldmore";
+      more.addEventListener("click", () => {
+        const open = primer.classList.toggle("folded") === false;
+        more.textContent = open ? "Less" : "What this screen holds";
+        more.setAttribute("aria-expanded", String(open));
+      });
+      primer.appendChild(more);
+    }
+    primer.classList.toggle("folded", phone);
+    more.textContent = "Less";
+    more.setAttribute("aria-expanded", String(!phone));
+    // Folded, the bar itself opens it - a one-line heading with a chevron
+    // is obviously a thing to press, and a link underneath it is not.
+    if (!primer.dataset.tapWired) {
+      primer.dataset.tapWired = "1";
+      primer.addEventListener("click", (ev) => {
+        if (!primer.classList.contains("folded")) return;
+        if (ev.target.closest(".primer-x")) return;
+        primer.classList.remove("folded");
+        more.setAttribute("aria-expanded", "true");
+      });
+    }
+  }
+}
+
+window.matchMedia("(max-width:780px)").addEventListener("change", foldForPhone);
+
 function show(v) {
   // The two sheets re-register to this section's own angle, so moving
   // between sections turns the crystal rather than sliding a panel.
@@ -2420,6 +2486,7 @@ function show(v) {
   if (v === "properties") paintProps($("prq").value);
   if (v === "mydata") paintMine();
   if (v === "brief") paintBrief();
+  foldForPhone();
   syncAppBar();
 
   // Say in plain words what the screen is, before the data arrives.

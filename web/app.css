@@ -1136,7 +1136,35 @@ body{background:
   .grid2{grid-template-columns:1fr}
   .headline{padding:20px 20px}
   .headline .big{font-size:38px}
-  .rail{max-height:200px}
+  /* On a phone the filter rail took two hundred pixels off the top of the
+     screen and the explainer took the rest, so a measurement screen opened
+     on no measurements at all. Both fold away, and both can be opened by
+     somebody who wants them. */
+  /* Twenty filter pills wrapping down a narrow column was five hundred
+     pixels of controls before a single measurement. One row that swipes
+     sideways keeps every one of them reachable and costs one row. */
+  .exfilters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+    margin-bottom:16px;padding-bottom:4px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    scroll-snap-type:x proximity}
+  .exfilters::-webkit-scrollbar{display:none}
+  .exfilters button{flex:0 0 auto;scroll-snap-align:start}
+  .rail{max-height:none;border-bottom:1px solid var(--line)}
+  .rail.folded{max-height:0;padding-top:0;padding-bottom:0;
+    overflow:hidden;border-bottom:0}
+  .railtoggle{display:inline-flex}
+  .primer.folded dl,.primer.folded .lead{display:none}
+  /* Folded, the whole bar is the control: a chevron on the right and a
+     thumb-sized row to press, rather than a separate link under it. */
+  .primer.folded{padding:12px 20px;cursor:pointer;min-height:var(--ctl)}
+  .primer.folded h3{margin-bottom:0;padding-right:48px}
+  .primer.folded::after{content:"";position:absolute;right:46px;top:50%;
+    width:8px;height:8px;margin-top:-6px;border-right:1.5px solid var(--acc);
+    border-bottom:1.5px solid var(--acc);transform:rotate(45deg);
+    transition:transform var(--t) var(--e-out)}
+  .primer.folded .foldmore{display:none}
+  .foldmore{display:inline-flex;align-items:center;gap:6px;
+    margin-top:8px;min-height:var(--ctl)}
   table.g td,table.g th{padding:8px 12px}
   /* 44 is the smallest a thumb reliably hits. It was 38, and the filter
      chips, the category chips and the small text buttons were 16 to 29. */
@@ -1316,6 +1344,7 @@ body{background:
 @keyframes primer-in{from{opacity:0;transform:translateY(-8px)}}
 .primer.folding{animation:primer-out var(--t-slow) var(--e-io) both}
 @keyframes primer-out{to{opacity:0;transform:translateY(-10px) scaleY(.92)}}
+@media(min-width:781px){.railtoggle,.foldmore{display:none}}
 .primer h3{margin:0 0 6px;font:600 14px var(--sans);color:var(--ink);
   letter-spacing:-.005em}
 .primer .lead{margin:0 0 16px;font:450 14.5px/1.5 var(--sans);color:var(--ink-2);
