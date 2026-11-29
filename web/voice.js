@@ -498,6 +498,7 @@
         if (!want) return;
         if (!text) { if (beginListening()) setState("listening"); return; }
         restarts = 0;
+        heardSomething();
         if (onHeard) onHeard(text);
       })
       .catch(() => fallBackToBrowserEars("hosted-ears-unavailable"));
@@ -534,6 +535,7 @@
       // until the speaking has finished. This is the whole echo fix.
       endListening();
       setState("thinking");
+      heardSomething();
       if (onHeard) onHeard(text);
     };
 
@@ -662,15 +664,36 @@
     loudSince = 0;
   }
 
+  /* Everything that can hold the device, let go of in one place.
+
+     A microphone a page has taken and not given back is not merely untidy:
+     the browser keeps showing the recording indicator, and on most systems
+     no other application can open the device until this one releases it.
+     So this stops the recorder, stops every track by hand - closing the
+     stream object is not enough, each track has to be stopped - and closes
+     the audio context that was reading from it. */
   function closeMic() {
     stopWatching();
     bargeIn = false;
+    if (recorder) {
+      try { if (recorder.state !== "inactive") recorder.stop(); } catch (e) {}
+      recorder = null;
+    }
     if (micStream) {
-      for (const t of micStream.getTracks()) { try { t.stop(); } catch (e) {} }
+      for (const t of micStream.getTracks()) {
+        try { t.stop(); } catch (e) {}
+      }
       micStream = null;
     }
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     analyser = null; buf = null;
+  }
+
+  /* Whether anything is still holding the device. Exposed because "did it
+     actually let go" is the only question worth asking about this. */
+  function micIsOpen() {
+    if (!micStream) return false;
+    return micStream.getTracks().some((t) => t.readyState === "live");
   }
 
   /* ── speaking ───────────────────────────────────────────────────────── */
@@ -816,6 +839,7 @@
     onState = opts.onState || null;
     want = true;
     restarts = 0;
+    heardSomething();      // start the clock that gives the device back
     // Ask for the microphone up front, so the permission prompt happens on
     // the tap that asked for it rather than halfway through an answer.
     openMic();
@@ -836,11 +860,45 @@
   function stopListening() {
     want = false;
     clearTimeout(thinkingTimer);
+    clearTimeout(idleTimer);
     endListening();
     shutUp();
     closeMic();
     setState("off");
   }
+
+  /* ── and the four ways a conversation ends without being ended ───────
+
+     A toggle that only ever stops when it is pressed will, sooner or later,
+     be left on. Then the tab is switched away from, or the laptop is shut,
+     and the microphone is still held - blocking every other application
+     that wants it, with nothing on screen to explain why. */
+
+  const IDLE_MS = 90000;      // nobody has said anything for this long
+  let idleTimer = 0;
+
+  function heardSomething() {
+    clearTimeout(idleTimer);
+    if (!want) return;
+    idleTimer = setTimeout(() => {
+      if (!want) return;
+      announce("error", "went-quiet");
+      stopListening();
+    }, IDLE_MS);
+  }
+
+  /* Switching away from the tab ends the conversation rather than pausing
+     it. Pausing would still hold the device, which is the whole problem. */
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && want) {
+      announce("error", "left-the-page");
+      stopListening();
+    }
+  });
+  /* And leaving the page entirely. pagehide fires where unload does not,
+     including when a phone puts the browser in the background. */
+  global.addEventListener("pagehide", () => { if (want) stopListening(); });
+  global.addEventListener("beforeunload", () => { if (want) stopListening(); });
 
   /* Asked once, at start-up: can the server read an answer aloud? If it
      cannot, or there is no server, the browser's own voice is used and
@@ -865,6 +923,12 @@
     isSpeaking: () => state === "speaking",
     wantsToListen: () => want,
     canInterrupt: () => bargeIn,
+    /* The loudness of the room, as the engine already computes it for
+       deciding whether anybody is talking. Exposed so the membrane in the
+       voice bar can be driven by the actual microphone rather than by a
+       guess: one number, read once a frame, no second analyser. */
+    level,
+    micIsOpen,
     state: () => state,
     onState: (fn) => { onState = fn; },
     // pure, and therefore the parts worth testing

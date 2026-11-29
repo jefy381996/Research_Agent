@@ -37,9 +37,19 @@
   --flag:#F08189; --flag-wash:rgba(240,129,137,.10);
   --good:#7FB48C;
   /* the sheet behind the page, in carbon */
-  --lattice-line:rgba(150,160,168,.125);
-  --lattice-node:rgba(150,160,168,.17);
+  --lattice-line:rgba(150,160,168,.17);
+  --lattice-node:rgba(168,186,200,.24);
   --lattice-glow:#8EBBDC;
+  --lattice-flake:rgba(173,196,214,.42);
+  --lattice-glow-soft:rgba(142,187,220,.075);
+  --lattice-glow-far:rgba(142,187,220,.022);
+  /* a growing film: a grain, its edge, and what both become
+     once the grains have met and the film is continuous */
+  --grain-fill:rgba(142,187,220,.07);
+  --grain-edge:rgba(142,187,220,.42);
+  --grain-sheet:rgba(142,187,220,.13);
+  --grain-merged:rgba(142,187,220,.17);
+  --grain-feed:rgba(169,205,232,.10);
   /* data, where colour is allowed to mean something */
   --c1:#7FB2D9; --c2:#C08A4E; --c3:#7FB48C; --c0:#6E7679;
   --b1:#2E3C45; --b2:#44677A; --b3:#5F93AD; --b4:#8EBBDC;
@@ -86,11 +96,22 @@
        --t-fast  a state change you should barely notice
        --t       the default: something arriving or leaving
        --t-slow  a panel or a sheet, which is bigger and may travel
+     Two more belong to the background, which is weather rather than a
+     response to anything and so runs on its own clock:
+       --t-amb   the sheets arriving, once, at the start
+       --t-reg   two sheets sliding into a new registration
+       --t-grow  an island of graphene widening while the agent works
+     And two for changing section, which is a whole screen rather than a
+     panel and so is allowed to take a little longer than one:
+       --t-page  the section arriving and settling into registry
+       --t-peel  the one before it coming away
      Staggers are capped: --stag per step, never more than --stag-n
      steps, so a list of fifty cards costs the same as a list of six. */
   --e-out:cubic-bezier(.2,.78,.26,1);
   --e-io:cubic-bezier(.4,0,.6,1);
   --t-fast:120ms; --t:160ms; --t-slow:200ms;
+  --t-amb:900ms; --t-reg:1400ms; --t-grow:5200ms;
+  --t-page:280ms; --t-peel:170ms;
   --stag:20ms; --stag-n:5;
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -311,7 +332,10 @@ input[type=number]{font-family:var(--mono)}
   /* one line, centred, growing downwards from there - which is why this row
      is bottom-aligned rather than centre-aligned */
   padding:calc((var(--ctl) - 1.5 * 15px) / 2) 0}
-.cbox textarea:focus{background:none}
+/* The box around it already shows focus. A second ring inside the first
+   reads as a field within a field. */
+.cbox textarea:focus,.cbox textarea:focus-visible{
+  background:none;box-shadow:none;outline:none;border-color:transparent}
 .chint{display:flex;gap:12px;align-items:center;margin-top:8px;font-size:11.5px;color:var(--ink-3)}
 
 /* ── charts ─────────────────────────────────────────────── */
@@ -701,9 +725,36 @@ table.g td a{display:inline-flex;align-items:center;min-height:var(--row);
    Motion answers an action. Nothing moves on its own, nothing loops, and
    every transition below is disabled outright under prefers-reduced-motion. */
 
-/* --- switching sections ------------------------------------------------ */
-.view{animation:view-in var(--t) var(--e-out) both}
-@keyframes view-in{from{opacity:0;transform:translateY(6px)}}
+/* --- switching sections: exfoliation -----------------------------------
+   Graphite is layers held together by nothing much, and graphene is what
+   you get by peeling one off - the method that won the prize was sticky
+   tape. So changing section is a layer coming away and the next one
+   dropping into registry behind it, and which way it travels follows the
+   order in the sidebar, because the sections are a stack and you are
+   moving through it.
+   The outgoing layer is taken out of flow for the fraction of a second it
+   is still on screen, so the two never fight over the same space. */
+#main{position:relative}
+.view{animation:view-in var(--t-page) var(--e-out) both}
+@keyframes view-in{
+  from{opacity:0;
+       transform:translateY(calc(var(--peel,1) * 18px)) scale(.986)}}
+.view.peeling{position:absolute;inset:0;z-index:2;pointer-events:none;
+  animation:view-out var(--t-peel) var(--e-out) both}
+@keyframes view-out{
+  to{opacity:0;
+     transform:translateY(calc(var(--peel,1) * -14px)) scale(1.022)}}
+
+/* The sidebar keeps one mark, and it travels to the section you chose
+   rather than appearing there - two sheets coming into registry is the
+   same idea at the scale of a menu. */
+.snav{position:relative}
+.snav-mark{position:absolute;left:0;top:0;width:3px;height:18px;
+  border-radius:0 3px 3px 0;background:var(--acc);opacity:0;
+  transform:translateY(var(--y,0px));
+  transition:transform var(--t-page) var(--e-out),opacity var(--t) var(--e-out)}
+.snav-mark.on{opacity:1}
+.snav.has-mark .sitem[aria-selected="true"]::before{display:none}
 
 /* --- staggered reveal: set --i on the element ------------------------- */
 .rise{animation:rise-in var(--t-slow) var(--e-out) both;
@@ -1005,25 +1056,65 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    are redrawn, and the slow drift is a compositor animation on the wrapper
    rather than arithmetic in a frame loop. Nothing here may animate anything
    but transform and opacity. */
-/* Two sheets, one turned against the other. The beat between them is
-   itself a hexagonal lattice, so it is painted directly rather than hoped
-   for - and it is all painted into one canvas, because three full-screen
-   layers cost one frame each on a machine without a graphics card. */
+/* Two sheets, one turned against the other, really laid over each other.
+   Sliding the top sheet by one of its own lattice vectors moves the beat
+   by a whole beat period and leaves the arrangement identical - so a loop
+   of forty pixels drives three hundred, seamlessly and forever, and every
+   frame of it is a transform the compositor already knows how to do.
+   Nothing here is ever repainted after the two sheets are laid down. */
 #lattice{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  --twist:1.1deg}
+  --v1x:0px;--v1y:36px;--v2x:31px;--v2y:21px;--phase:0;
+  opacity:0;transition:opacity var(--t-amb) var(--e-out)}
+#lattice.lat-on{opacity:1}
 /* Not merely hidden: a full-screen layer is still composited behind a
    scrolling list even when something opaque is drawn over it. */
 #lattice.lat-off{display:none}
-/* Opaque: it is the page's background, not a veil over it, so the
-   compositor never blends it against anything. */
-.lat-c{position:absolute;display:block;will-change:transform;
-  background:var(--bg);
-  animation:lat-drift 142s cubic-bezier(.45,0,.55,1) infinite alternate}
-@keyframes lat-drift{
-  from{transform:translate3d(-0.7%,-0.5%,0)}
-  to  {transform:translate3d(0.7%,0.6%,0)}}
+.lat-c{position:absolute;display:block}
+/* Opaque: the bottom sheet is the page's background, not a veil over it,
+   so the compositor never blends it against anything. The top sheet must
+   NOT be - it is the one you are meant to see through. */
+.lat-under{background:var(--bg)}
+.lat-reg,.lat-d1,.lat-d2{position:absolute;inset:0;will-change:transform}
+.lat-reg{transition:transform var(--t-reg) var(--e-io)}
+/* Two slides along the top sheet's own two lattice vectors. The periods
+   share no common multiple inside an hour, so the beat never repeats. */
+.lat-d1{animation:lat-drift-1 71s linear infinite}
+.lat-d2{animation:lat-drift-2 113s linear infinite}
+@keyframes lat-drift-1{
+  from{transform:translate3d(0,0,0)}
+  to  {transform:translate3d(var(--v1x),var(--v1y),0)}}
+@keyframes lat-drift-2{
+  from{transform:translate3d(0,0,0)}
+  to  {transform:translate3d(calc(var(--v2x) * -1),calc(var(--v2y) * -1),0)}}
+
+.lat-flakes{position:absolute;inset:0}
+.lat-flake{position:absolute;width:var(--s);height:var(--s);
+  margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  opacity:var(--o);will-change:transform;
+  animation:lat-float var(--dur) cubic-bezier(.45,0,.55,1) infinite alternate;
+  animation-delay:var(--delay)}
+.lat-flake-spin{position:absolute;inset:0;will-change:transform;
+  animation:lat-spin var(--spin) linear infinite;
+  animation-direction:var(--dir)}
+.lat-flake svg{width:100%;height:100%;display:block;overflow:visible}
+.lat-flake polygon{fill:none;stroke:var(--lattice-flake);stroke-width:1.4;
+  vector-effect:non-scaling-stroke}
+@keyframes lat-float{
+  from{transform:translate3d(-9%,7%,0)}
+  to  {transform:translate3d(10%,-8%,0)}}
+@keyframes lat-spin{
+  from{transform:rotate(0deg)}
+  to  {transform:rotate(60deg)}}
+
+/* Behind an opaque panel nothing of this can be seen, and a compositor
+   still sliding six layers there is spending a phone's battery on a
+   picture of nobody is looking at. */
+#lattice.lat-still .lat-d1,#lattice.lat-still .lat-d2,
+#lattice.lat-still .lat-flake,
+#lattice.lat-still .lat-flake-spin{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){
-  .lat-c{animation:none}}
+  .lat-d1,.lat-d2,.lat-flake,.lat-flake-spin{animation:none}
+  .lat-reg{transition:none}}
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
    screen of data it is interference, so those are opaque. */
@@ -1063,7 +1154,39 @@ body{background:
   transition:transform var(--t) var(--e-out)}
 .steps[open] summary .ic{transform:rotate(180deg)}
 .steps .body{padding:0 16px 12px}
-.sdot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:0 0 7px;
+/* ── the sign that something is happening ──────────────────────────────
+   One hexagon with six around it: the unit cell of graphene repeated once,
+   which is the smallest piece of the sheet that still looks like the
+   sheet. It turns as a whole while each cell counters it slightly and the
+   brightness runs round the ring, so it reads as a structure turning in
+   depth rather than a shape spinning on a page.
+
+   Nothing is drawn per frame - one small SVG and three animations on
+   transform and opacity, which is the same rule as everything else here. */
+.hexspin{width:18px;height:18px;flex:0 0 auto;display:block;overflow:visible}
+.hexspin polygon{fill:none;stroke:var(--acc);stroke-width:2.1;
+  stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.hexspin-ring{transform-origin:24px 24px;transform-box:view-box}
+.hexspin-mid{transform-origin:24px 24px;transform-box:view-box;opacity:.5}
+.hexspin-cell{transform-origin:24px 24px;transform-box:view-box;opacity:.28}
+
+/* Only the live one turns; at rest it is the same structure, still. */
+.hexspin.live .hexspin-ring{animation:hex-turn 3.6s linear infinite}
+.hexspin.live .hexspin-mid{animation:hex-breathe 1.9s var(--e-io) infinite}
+.hexspin.live .hexspin-cell{
+  animation:hex-light 1.8s var(--e-io) infinite;
+  animation-delay:calc(var(--k, 0) * -0.3s)}
+@keyframes hex-turn{to{transform:rotate(360deg)}}
+@keyframes hex-breathe{0%,100%{opacity:.28;transform:scale(.88)}
+  50%{opacity:.85;transform:scale(1.06)}}
+@keyframes hex-light{0%,100%{opacity:.2}35%{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  .hexspin.live .hexspin-ring,.hexspin.live .hexspin-mid,
+  .hexspin.live .hexspin-cell{animation:none}
+  .hexspin.live .hexspin-cell{opacity:.6}}
+
+.sdot{width:9px;height:9px;background:var(--acc);flex:0 0 9px;
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 10px var(--acc-glow)}
 .sdot.live{animation:beat 1.1s var(--e-io) infinite}
 @keyframes beat{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.72)}}
@@ -1136,7 +1259,43 @@ body{background:
   .grid2{grid-template-columns:1fr}
   .headline{padding:20px 20px}
   .headline .big{font-size:38px}
-  .rail{max-height:200px}
+  /* On a phone the filter rail took two hundred pixels off the top of the
+     screen and the explainer took the rest, so a measurement screen opened
+     on no measurements at all. Both fold away, and both can be opened by
+     somebody who wants them. */
+  /* Twenty filter pills wrapping down a narrow column was five hundred
+     pixels of controls before a single measurement. One row that swipes
+     sideways keeps every one of them reachable and costs one row. */
+  /* The question had the microphone and the Ask button beside it, which on
+     a phone left it about half the width - so four words wrapped and the
+     box grew tall over almost nothing. The question takes the whole row
+     and the two controls drop beneath it, which is both more room to
+     write and fewer lines to read back. */
+  .cbox{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+  .cbox textarea{flex:1 1 100%;min-width:0}
+
+  .exfilters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+    margin-bottom:16px;padding-bottom:4px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    scroll-snap-type:x proximity}
+  .exfilters::-webkit-scrollbar{display:none}
+  .exfilters button{flex:0 0 auto;scroll-snap-align:start}
+  .rail{max-height:none;border-bottom:1px solid var(--line)}
+  .rail.folded{max-height:0;padding-top:0;padding-bottom:0;
+    overflow:hidden;border-bottom:0}
+  .railtoggle{display:inline-flex}
+  .primer.folded dl,.primer.folded .lead{display:none}
+  /* Folded, the whole bar is the control: a chevron on the right and a
+     thumb-sized row to press, rather than a separate link under it. */
+  .primer.folded{padding:12px 20px;cursor:pointer;min-height:var(--ctl)}
+  .primer.folded h3{margin-bottom:0;padding-right:48px}
+  .primer.folded::after{content:"";position:absolute;right:46px;top:50%;
+    width:8px;height:8px;margin-top:-6px;border-right:1.5px solid var(--acc);
+    border-bottom:1.5px solid var(--acc);transform:rotate(45deg);
+    transition:transform var(--t) var(--e-out)}
+  .primer.folded .foldmore{display:none}
+  .foldmore{display:inline-flex;align-items:center;gap:6px;
+    margin-top:8px;min-height:var(--ctl)}
   table.g td,table.g th{padding:8px 12px}
   /* 44 is the smallest a thumb reliably hits. It was 38, and the filter
      chips, the category chips and the small text buttons were 16 to 29. */
@@ -1203,6 +1362,46 @@ body{background:
   transition:opacity var(--t-slow) var(--e-out),height var(--t-slow) var(--e-out),
              margin var(--t-slow) var(--e-out)}
 .research.settled{opacity:0;height:0;margin:0;overflow:hidden}
+
+/* ---- the film growing ------------------------------------------------
+   Graphene is grown by chemical vapour deposition: carbon lands on a metal
+   surface, islands nucleate, each grows out with its own grain orientation,
+   and the film is done when they have met. Coverage is the standard measure
+   of how far a growth has got, so coverage is the progress bar.
+   Fourteen small shapes, one transform each per step, and a transition long
+   enough that they are still growing when the next step arrives - so the
+   screen is never still while the agent is quiet. No canvas, no loop. */
+.cvd{position:relative;width:min(560px,100%);height:104px;overflow:hidden;
+  border-radius:12px;border:1px solid var(--line);background:var(--surf);
+  --cov:0;
+  animation:fade-in var(--t-slow) var(--e-out) both}
+.cvd-i{position:absolute;width:112px;height:112px;margin:0;
+  transform:translate(-50%,-50%) scale(0);
+  transition:transform var(--t-grow) var(--e-out);
+  will-change:transform}
+.cvd-i svg{width:100%;height:100%;display:block;overflow:visible}
+.cvd-i polygon{fill:var(--grain-fill);stroke:var(--grain-edge);stroke-width:1.1;
+  vector-effect:non-scaling-stroke}
+/* The grains have met: the boundaries between them stop being edges and the
+   surface reads as one sheet. */
+.cvd.is-sheet .cvd-i polygon{stroke:var(--grain-merged);fill:var(--grain-sheet)}
+.cvd.is-sheet .cvd-i{transition:transform var(--t-grow) var(--e-out)}
+/* carbon arriving */
+.cvd-feed{position:absolute;top:-40%;left:-60%;width:46%;height:180%;
+  background:linear-gradient(100deg,transparent,var(--grain-feed),transparent);
+  transform:translate3d(0,0,0) rotate(14deg);will-change:transform;
+  animation:cvd-feed 4.2s var(--e-io) infinite}
+@keyframes cvd-feed{
+  from{transform:translate3d(0,0,0) rotate(14deg)}
+  to  {transform:translate3d(360%,0,0) rotate(14deg)}}
+@media(max-width:780px){
+  .cvd{height:76px}
+  .cvd-i{width:84px;height:84px}
+}
+@media(prefers-reduced-motion:reduce){
+  .cvd-i{transition:none}
+  .cvd-feed{animation:none;opacity:0}
+}
 
 .rsteps{position:relative;list-style:none;margin:0;padding:2px 0 2px 28px;
   width:min(560px,100%);display:grid}
@@ -1316,6 +1515,7 @@ body{background:
 @keyframes primer-in{from{opacity:0;transform:translateY(-8px)}}
 .primer.folding{animation:primer-out var(--t-slow) var(--e-io) both}
 @keyframes primer-out{to{opacity:0;transform:translateY(-10px) scaleY(.92)}}
+@media(min-width:781px){.railtoggle,.foldmore{display:none}}
 .primer h3{margin:0 0 6px;font:600 14px var(--sans);color:var(--ink);
   letter-spacing:-.005em}
 .primer .lead{margin:0 0 16px;font:450 14.5px/1.5 var(--sans);color:var(--ink-2);
@@ -1522,16 +1722,67 @@ html.booting .hero .badge i{transform-origin:left center;
 
 /* the live transcript, sitting on the composer rather than in the thread:
    it is what the microphone currently believes, not part of the record */
-.vbar{display:flex;align-items:center;gap:12px;max-width:1040px;
+.vbar{display:flex;align-items:center;gap:16px;max-width:1040px;
   margin:0 auto;padding:8px 28px;
   font:450 13.5px/1.5 var(--sans);color:var(--ink-2);
   animation:rise-in var(--t) var(--e-out) both}
 .vbar .vtext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
-.vdot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--acc);
+.vdot{flex:0 0 auto;width:9px;height:9px;background:var(--acc);
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 12px var(--acc-glow);animation:beat 1.1s var(--e-io) infinite}
+
+/* ---- the membrane ----------------------------------------------------
+   A sheet of graphene stretched over a hole is a real object and a famous
+   one, and because it is a drumhead rather than a string its modes are
+   inharmonic: 1, 1.593, 2.136, 2.296, 2.917, which are zeros of Bessel
+   functions rather than whole numbers. That is what makes a struck sheet
+   sound like a sheet, and it is why these five rings move at the ratios
+   they do and settle at different speeds.
+   While it is listening, --lvl is written once a frame from the real
+   microphone level and every ring follows it. Nothing else here moves
+   except by transform and opacity. */
+.vmem{position:relative;flex:0 0 auto;width:62px;height:62px;--lvl:0}
+.vmem-r{position:absolute;inset:0;display:block;
+  transform:scale(calc(var(--r) + var(--lvl) * var(--g)));
+  opacity:calc(var(--o) * (.34 + var(--lvl) * .66));
+  transition:transform var(--lag) linear,opacity var(--lag) linear;
+  will-change:transform}
+.vmem-r svg{width:100%;height:100%;display:block;overflow:visible}
+.vmem-r polygon{fill:none;stroke:var(--acc);stroke-width:1.3;
+  vector-effect:non-scaling-stroke}
+
+/* Speaking: the sheet is radiating rather than being driven, so it rings
+   on its own - each mode at its own rate, which is what keeps it from
+   reading as a pulse. */
+.vmem[data-state="speaking"] .vmem-r{
+  transition:none;
+  animation:vmem-ring var(--beat) var(--e-io) infinite alternate;
+  animation-delay:calc(min(var(--n),var(--stag-n)) * -0.21s)}
+@keyframes vmem-ring{
+  from{transform:scale(calc(var(--r) * .92));opacity:calc(var(--o) * .45)}
+  to  {transform:scale(calc(var(--r) * 1.16));opacity:var(--o)}}
+
+/* Working out what was said: one slow swell, no mode structure, because
+   nothing is driving it. */
+.vmem[data-state="thinking"] .vmem-r{
+  transition:none;
+  animation:vmem-wait 2.4s var(--e-io) infinite alternate;
+  animation-delay:calc(min(var(--n),var(--stag-n)) * -0.3s)}
+@keyframes vmem-wait{
+  from{transform:scale(calc(var(--r) * .97));opacity:calc(var(--o) * .35)}
+  to  {transform:scale(calc(var(--r) * 1.05));opacity:calc(var(--o) * .8)}}
+
+@media(prefers-reduced-motion:reduce){
+  .view,.view.peeling{animation:none}
+  .snav-mark{transition:none}}
+@media(prefers-reduced-motion:reduce){
+  .vmem-r{transition:none}
+  .vmem[data-state="speaking"] .vmem-r,
+  .vmem[data-state="thinking"] .vmem-r{animation:none;opacity:var(--o)}}
 @media(max-width:640px){
-  .vbar{padding:8px 16px;font-size:13px}
+  .vbar{padding:8px 16px;font-size:13px;gap:12px}
+  .vmem{width:48px;height:48px}
 }
 @media(prefers-reduced-motion:reduce){
   .vdot,.btn.icon.mic[aria-pressed="true"] .miclive{animation:none}

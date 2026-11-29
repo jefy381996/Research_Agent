@@ -259,6 +259,24 @@ const AUDIT = () => {
     }
   }
 
+  /* 8b. a screen of measurements should open on a measurement.
+
+     This is the fault that nine screen sizes of geometry could not see,
+     because everything it measures was correctly aligned: on a phone the
+     filter rail took the top two hundred pixels and the explainer took
+     everything below it, so the first card sat nine hundred pixels down a
+     seven hundred pixel window. Perfectly aligned, and nothing to read. */
+  if (window.innerWidth <= 780) {
+    const card = view.querySelector(".mcard,.excard,.calc,.src,.cpaper,.mdset");
+    if (card) {
+      const top = box(card).top;
+      if (top > window.innerHeight) {
+        say("nothing-to-read", card,
+          `the first card is ${Math.round(top)}px down a ${window.innerHeight}px window`);
+      }
+    }
+  }
+
   /* 9. gaps between sibling cards should be even */
   for (const sel of [".excards", ".mcards", ".srcs", ".calcs"]) {
     for (const group of view.querySelectorAll(sel)) {

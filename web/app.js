@@ -769,11 +769,25 @@ function paintBrief() {
   markNew();
 }
 
-function vbar(show, text) {
+/* The membrane in the voice bar. Built once, told what is happening, and
+   handed the engine's own microphone level to follow while it listens. */
+let MEM = null;
+function membrane() {
+  if (!MEM && window.Membrane) MEM = Membrane.mount($("vmem"));
+  return MEM;
+}
+
+function vbar(show, text, state) {
   const bar = $("vbar");
   if (!bar) return;
   bar.hidden = !show;
   if (text !== undefined) $("vtext").textContent = text;
+  const m = membrane();
+  if (!m) return;
+  if (!show) { m.stop(); return; }
+  if (state) {
+    m.state(state, state === "listening" && window.Voice ? Voice.level : null);
+  }
 }
 
 function voiceSay(text, then) {
@@ -792,7 +806,7 @@ function voiceAfterAnswer(sentence) {
 
 function runVoiceCommand(cmd) {
   switch (cmd.kind) {
-    case "silence": Voice.shutUp(); vbar(true, "Stopped."); return true;
+    case "silence": Voice.shutUp(); vbar(true, "Stopped.", "thinking"); return true;
     case "exit": stopVoice(); return true;
     case "repeat": voiceSay(VOICE.last || "I have not said anything yet."); return true;
     case "view": {
@@ -878,7 +892,7 @@ function heard(transcript) {
   // The most recent one is kept and asked as soon as the engine is free.
   if (VOICE.busy) {
     VOICE.pending = question;
-    vbar(true, `One moment — then: ${question}`);
+    vbar(true, `One moment — then: ${question}`, "thinking");
     return;
   }
   runHeard(question);
@@ -901,20 +915,33 @@ function runHeard(question) {
 function startVoice() {
   const can = Voice.supported();
   if (!can.listen) {
-    vbar(true, can.why);
+    vbar(true, can.why, "thinking");
     markMic(false);
     return;
   }
   VOICE.on = true;
   markMic(true);
-  vbar(true, "Listening…");
+  vbar(true, "Listening…", "listening");
   Voice.listen({
-    onPartial: (text) => vbar(true, text),
+    onPartial: (text) => vbar(true, text, "listening"),
     onHeard: heard,
     onState: (state, detail) => {
-      if (state === "listening" && !VOICE.busy) vbar(true, "Listening…");
-      if (state === "hearing") vbar(true, "I can hear you\u2026");
-      if (state === "thinking") vbar(true, "Working out what you said\u2026");
+      /* The engine changes state on its own - it starts speaking when the
+         answer arrives and goes back to listening when it stops - so the
+         membrane follows this rather than only the places that set the
+         text. Listening is the one state with something real to follow:
+         it is handed the engine's own microphone level. */
+      const m = membrane();
+      if (m) {
+        if (state === "speaking") m.state("speaking");
+        else if (state === "listening" || state === "hearing") {
+          m.state("listening", window.Voice ? Voice.level : null);
+        } else if (state === "thinking") m.state("thinking");
+        else if (state === "off") m.stop();
+      }
+      if (state === "listening" && !VOICE.busy) vbar(true, "Listening…", "listening");
+      if (state === "hearing") vbar(true, "I can hear you\u2026", "listening");
+      if (state === "thinking") vbar(true, "Working out what you said\u2026", "thinking");
       if (state === "error") {
         const why = detail === "not-allowed"
           ? "Microphone blocked. Allow it in the address bar to ask out loud."
@@ -922,7 +949,7 @@ function startVoice() {
           : detail === "could-not-restart"
             ? "Listening stopped and would not restart. Press the microphone again."
           : `Listening stopped: ${detail}`;
-        vbar(true, why);
+        vbar(true, why, "thinking");
         if (detail === "not-allowed") stopVoice();
       }
     },
@@ -1380,6 +1407,9 @@ function mountPrimer(view, host) {
          What am I looking at?</button>`
     : primerHTML(view);
   host.prepend(wrap.firstElementChild);
+  // The explainer is built after the section opened, so it has to be told
+  // to fold itself rather than waiting to be asked on the way in.
+  foldForPhone();
 }
 
 document.addEventListener("click", (e) => {
@@ -1404,6 +1434,7 @@ document.addEventListener("click", (e) => {
     const wrap = document.createElement("div");
     wrap.innerHTML = primerHTML(view);
     show.replaceWith(wrap.firstElementChild);
+    foldForPhone();
     try { localStorage.removeItem(primerKey(view)); } catch (err) {}
   }
 });
@@ -2404,10 +2435,146 @@ function animateBlocks(root) {
 }
 
 /* ── views ──────────────────────────────────────────────── */
+/* On a phone the filter rail took the top two hundred pixels and the
+   explainer took everything below it, so a screen of measurements opened on
+   no measurements. Both fold, and both say so, and neither folds on a
+   screen with room for them. */
+function foldForPhone() {
+  const phone = window.matchMedia("(max-width:780px)").matches;
+  const view = document.querySelector(".view:not([hidden]):not(.peeling)");
+  if (!view) return;
+
+  const rail = view.querySelector(".rail");
+  if (rail) {
+    let t = view.querySelector(".railtoggle");
+    if (!t) {
+      t = document.createElement("button");
+      t.type = "button";
+      t.className = "btn railtoggle";
+      t.setAttribute("aria-expanded", "false");
+      t.addEventListener("click", () => {
+        const open = rail.classList.toggle("folded") === false;
+        t.setAttribute("aria-expanded", String(open));
+        t.textContent = open ? "Hide filters" : "Filters";
+      });
+      const head = view.querySelector(".pane-h");
+      if (head) head.appendChild(t);
+    }
+    rail.classList.toggle("folded", phone);
+    t.textContent = phone ? "Filters" : "Hide filters";
+    t.setAttribute("aria-expanded", String(!phone));
+  }
+
+  for (const primer of view.querySelectorAll(".primer")) {
+    let more = primer.querySelector(".foldmore");
+    if (!more) {
+      more = document.createElement("button");
+      more.type = "button";
+      more.className = "lnk foldmore";
+      more.addEventListener("click", () => {
+        const open = primer.classList.toggle("folded") === false;
+        more.textContent = open ? "Less" : "What this screen holds";
+        more.setAttribute("aria-expanded", String(open));
+      });
+      primer.appendChild(more);
+    }
+    primer.classList.toggle("folded", phone);
+    more.textContent = "Less";
+    more.setAttribute("aria-expanded", String(!phone));
+    // Folded, the bar itself opens it - a one-line heading with a chevron
+    // is obviously a thing to press, and a link underneath it is not.
+    if (!primer.dataset.tapWired) {
+      primer.dataset.tapWired = "1";
+      primer.addEventListener("click", (ev) => {
+        if (!primer.classList.contains("folded")) return;
+        if (ev.target.closest(".primer-x")) return;
+        primer.classList.remove("folded");
+        more.setAttribute("aria-expanded", "true");
+      });
+    }
+  }
+}
+
+window.matchMedia("(max-width:780px)").addEventListener("change", foldForPhone);
+
+/* Every dot that meant "something is happening" becomes the structure. */
+function hexspinAll(root) {
+  if (!window.HexSpin) return;
+  for (const el of (root || document).querySelectorAll("[data-hexspin]")) {
+    const live = el.classList.contains("live");
+    const svg = HexSpin.replace(el);
+    if (svg) {
+      svg.removeAttribute("data-hexspin");
+      svg.classList.toggle("live", live);
+    }
+  }
+}
+
+/* ---- changing section ------------------------------------------------
+   Graphite is layers, and graphene is what you get by peeling one off.
+   So a section change is a layer coming away and the next one dropping
+   into registry behind it, travelling the way the sidebar is ordered -
+   choose something further down and the new screen rises from below.
+
+   The outgoing section is taken out of flow for the fraction of a second
+   it is still on screen, so the two never fight over the same space, and
+   it is torn down by a timer as well as by the animation ending, because
+   an animation that never starts - a hidden tab, reduced motion - must
+   not leave a dead layer lying over the page. */
+
+const PEEL_ORDER = ["ask", "brief", "explore", "concept", "evidence",
+                    "properties", "calculator", "sources", "mydata", "notebook"];
+let shownView = "ask";
+let peelTimer = 0;
+
+function clearPeel() {
+  clearTimeout(peelTimer);
+  peelTimer = 0;
+  for (const el of document.querySelectorAll(".view.peeling")) {
+    el.classList.remove("peeling");
+    el.hidden = true;
+  }
+}
+
+function peel(leaving, to) {
+  clearPeel();
+  if (!leaving || leaving.dataset.view === to) return;
+  if (document.documentElement.classList.contains("booting")) return;
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const from = PEEL_ORDER.indexOf(shownView);
+  const next = PEEL_ORDER.indexOf(to);
+  const down = !(from >= 0 && next >= 0 && next < from);
+  const main = $("main");
+  if (main) main.style.setProperty("--peel", down ? "1" : "-1");
+  leaving.hidden = false;
+  leaving.classList.add("peeling");
+  peelTimer = setTimeout(clearPeel, 420);
+}
+
+/* One mark in the sidebar, moved rather than redrawn. */
+function markSection(v) {
+  const nav = document.querySelector(".snav");
+  if (!nav) return;
+  let mark = nav.querySelector(".snav-mark");
+  if (!mark) {
+    mark = document.createElement("i");
+    mark.className = "snav-mark";
+    mark.setAttribute("aria-hidden", "true");
+    nav.appendChild(mark);
+    nav.classList.add("has-mark");
+  }
+  const on = nav.querySelector('.sitem[aria-selected="true"]');
+  if (!on || !on.offsetHeight) { mark.classList.remove("on"); return; }
+  mark.style.setProperty("--y",
+    Math.round(on.offsetTop + (on.offsetHeight - mark.offsetHeight) / 2) + "px");
+  mark.classList.add("on");
+}
+
 function show(v) {
   // The two sheets re-register to this section's own angle, so moving
   // between sections turns the crystal rather than sliding a panel.
   if (window.Lattice) Lattice.section(v);
+  const leaving = document.querySelector(".view:not([hidden]):not(.peeling)");
   document.querySelectorAll(".sitem").forEach((t) =>
     t.setAttribute("aria-selected", String(t.dataset.view === v
       || (v === "concept" && t.dataset.view === "explore"))));
@@ -2420,6 +2587,8 @@ function show(v) {
   if (v === "properties") paintProps($("prq").value);
   if (v === "mydata") paintMine();
   if (v === "brief") paintBrief();
+  foldForPhone();
+  hexspinAll();
   syncAppBar();
 
   // Say in plain words what the screen is, before the data arrives.
@@ -2428,6 +2597,17 @@ function show(v) {
   const section = document.querySelector(`.view[data-view="${v}"]`);
   if (section) mountPrimer(v, section.querySelector(".mid")
                               || section.querySelector(".pane") || section);
+
+  /* Last, and it has to be last. Peeling puts the section being left back
+     on screen - it cannot animate while it is display:none - and every
+     helper above asks for "the view that is not hidden" to decide what to
+     fold and what to explain. Run before them, this folded the screen the
+     reader was leaving and left the one they chose with its filter rail
+     stacked above the data: on a 320px phone the first measurement ended
+     up three and a half thousand pixels down the page. */
+  peel(leaving, v);
+  markSection(v);
+  shownView = v;
 }
 document.querySelectorAll(".sitem").forEach((t) =>
   t.addEventListener("click", () => show(t.dataset.view)));
@@ -2723,6 +2903,7 @@ async function ask(question, opts = {}) {
     <div class="out"></div>`;
   $("thread").appendChild(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  hexspinAll(turn);
 
   const a = build(question);
 
@@ -3394,6 +3575,13 @@ async function loadData() {
   wireVoice();
   wireMobile();
   markNew();
+  // show() is only reached when somebody changes section, and the first
+  // screen is whichever one the markup leaves unhidden - so the dots that
+  // ship in the page have to be replaced here, once, at the start.
+  hexspinAll();
+  // Built now rather than when a conversation starts, so the bar is whole
+  // the instant it appears instead of filling in on its first frame.
+  membrane();
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();
@@ -3635,13 +3823,14 @@ async function askAgent(question, opts = {}) {
       ? handoffBanner(opts.from, opts.why || "")
       : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
     + `<div class="research" aria-hidden="true"></div>
-    <details class="steps" open><summary><span class="sdot live"></span>
+    <details class="steps" open><summary><span class="sdot live" data-hexspin></span>
       <span class="slabel">Thinking</span>
       <svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></summary>
       <div class="body"></div></details>
     <div class="out"></div>`;
   $("thread").appendChild(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  hexspinAll(turn);
 
   const body = turn.querySelector(".steps .body");
   const label = turn.querySelector(".slabel");
