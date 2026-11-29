@@ -37,9 +37,12 @@
   --flag:#F08189; --flag-wash:rgba(240,129,137,.10);
   --good:#7FB48C;
   /* the sheet behind the page, in carbon */
-  --lattice-line:rgba(150,160,168,.125);
-  --lattice-node:rgba(150,160,168,.17);
+  --lattice-line:rgba(150,160,168,.17);
+  --lattice-node:rgba(168,186,200,.24);
   --lattice-glow:#8EBBDC;
+  --lattice-flake:rgba(173,196,214,.42);
+  --lattice-glow-soft:rgba(142,187,220,.075);
+  --lattice-glow-far:rgba(142,187,220,.022);
   /* data, where colour is allowed to mean something */
   --c1:#7FB2D9; --c2:#C08A4E; --c3:#7FB48C; --c0:#6E7679;
   --b1:#2E3C45; --b2:#44677A; --b3:#5F93AD; --b4:#8EBBDC;
@@ -86,11 +89,16 @@
        --t-fast  a state change you should barely notice
        --t       the default: something arriving or leaving
        --t-slow  a panel or a sheet, which is bigger and may travel
+     Two more belong to the background, which is weather rather than a
+     response to anything and so runs on its own clock:
+       --t-amb   the sheets arriving, once, at the start
+       --t-reg   two sheets sliding into a new registration
      Staggers are capped: --stag per step, never more than --stag-n
      steps, so a list of fifty cards costs the same as a list of six. */
   --e-out:cubic-bezier(.2,.78,.26,1);
   --e-io:cubic-bezier(.4,0,.6,1);
   --t-fast:120ms; --t:160ms; --t-slow:200ms;
+  --t-amb:900ms; --t-reg:1400ms;
   --stag:20ms; --stag-n:5;
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -1008,25 +1016,65 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    are redrawn, and the slow drift is a compositor animation on the wrapper
    rather than arithmetic in a frame loop. Nothing here may animate anything
    but transform and opacity. */
-/* Two sheets, one turned against the other. The beat between them is
-   itself a hexagonal lattice, so it is painted directly rather than hoped
-   for - and it is all painted into one canvas, because three full-screen
-   layers cost one frame each on a machine without a graphics card. */
+/* Two sheets, one turned against the other, really laid over each other.
+   Sliding the top sheet by one of its own lattice vectors moves the beat
+   by a whole beat period and leaves the arrangement identical - so a loop
+   of forty pixels drives three hundred, seamlessly and forever, and every
+   frame of it is a transform the compositor already knows how to do.
+   Nothing here is ever repainted after the two sheets are laid down. */
 #lattice{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  --twist:1.1deg}
+  --v1x:0px;--v1y:36px;--v2x:31px;--v2y:21px;--phase:0;
+  opacity:0;transition:opacity var(--t-amb) var(--e-out)}
+#lattice.lat-on{opacity:1}
 /* Not merely hidden: a full-screen layer is still composited behind a
    scrolling list even when something opaque is drawn over it. */
 #lattice.lat-off{display:none}
-/* Opaque: it is the page's background, not a veil over it, so the
-   compositor never blends it against anything. */
-.lat-c{position:absolute;display:block;will-change:transform;
-  background:var(--bg);
-  animation:lat-drift 142s cubic-bezier(.45,0,.55,1) infinite alternate}
-@keyframes lat-drift{
-  from{transform:translate3d(-0.7%,-0.5%,0)}
-  to  {transform:translate3d(0.7%,0.6%,0)}}
+.lat-c{position:absolute;display:block}
+/* Opaque: the bottom sheet is the page's background, not a veil over it,
+   so the compositor never blends it against anything. The top sheet must
+   NOT be - it is the one you are meant to see through. */
+.lat-under{background:var(--bg)}
+.lat-reg,.lat-d1,.lat-d2{position:absolute;inset:0;will-change:transform}
+.lat-reg{transition:transform var(--t-reg) var(--e-io)}
+/* Two slides along the top sheet's own two lattice vectors. The periods
+   share no common multiple inside an hour, so the beat never repeats. */
+.lat-d1{animation:lat-drift-1 71s linear infinite}
+.lat-d2{animation:lat-drift-2 113s linear infinite}
+@keyframes lat-drift-1{
+  from{transform:translate3d(0,0,0)}
+  to  {transform:translate3d(var(--v1x),var(--v1y),0)}}
+@keyframes lat-drift-2{
+  from{transform:translate3d(0,0,0)}
+  to  {transform:translate3d(calc(var(--v2x) * -1),calc(var(--v2y) * -1),0)}}
+
+.lat-flakes{position:absolute;inset:0}
+.lat-flake{position:absolute;width:var(--s);height:var(--s);
+  margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  opacity:var(--o);will-change:transform;
+  animation:lat-float var(--dur) cubic-bezier(.45,0,.55,1) infinite alternate;
+  animation-delay:var(--delay)}
+.lat-flake-spin{position:absolute;inset:0;will-change:transform;
+  animation:lat-spin var(--spin) linear infinite;
+  animation-direction:var(--dir)}
+.lat-flake svg{width:100%;height:100%;display:block;overflow:visible}
+.lat-flake polygon{fill:none;stroke:var(--lattice-flake);stroke-width:1.4;
+  vector-effect:non-scaling-stroke}
+@keyframes lat-float{
+  from{transform:translate3d(-9%,7%,0)}
+  to  {transform:translate3d(10%,-8%,0)}}
+@keyframes lat-spin{
+  from{transform:rotate(0deg)}
+  to  {transform:rotate(60deg)}}
+
+/* Behind an opaque panel nothing of this can be seen, and a compositor
+   still sliding six layers there is spending a phone's battery on a
+   picture of nobody is looking at. */
+#lattice.lat-still .lat-d1,#lattice.lat-still .lat-d2,
+#lattice.lat-still .lat-flake,
+#lattice.lat-still .lat-flake-spin{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){
-  .lat-c{animation:none}}
+  .lat-d1,.lat-d2,.lat-flake,.lat-flake-spin{animation:none}
+  .lat-reg{transition:none}}
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
    screen of data it is interference, so those are opaque. */
