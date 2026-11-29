@@ -2405,6 +2405,9 @@ function animateBlocks(root) {
 
 /* ── views ──────────────────────────────────────────────── */
 function show(v) {
+  // The two sheets re-register to this section's own angle, so moving
+  // between sections turns the crystal rather than sliding a panel.
+  if (window.Lattice) Lattice.section(v);
   document.querySelectorAll(".sitem").forEach((t) =>
     t.setAttribute("aria-selected", String(t.dataset.view === v
       || (v === "concept" && t.dataset.view === "explore"))));
@@ -2708,6 +2711,7 @@ async function ask(question, opts = {}) {
   busy = true;
   $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
+  if (window.Lattice) Lattice.cover(true);
 
   const turn = document.createElement("div");
   turn.className = "turn" + (opts.from ? " continued" : "");
@@ -3622,6 +3626,7 @@ async function askAgent(question, opts = {}) {
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
+  if (window.Lattice) Lattice.cover(true);
   let failed = null;              // set when the run ends without an answer
 
   const turn = document.createElement("div");

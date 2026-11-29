@@ -1,365 +1,346 @@
-/* The background is a sheet of graphene, and it costs almost nothing to show.
+/* Two sheets of graphene, one turned slightly against the other.
  *
- * The subject of this tool is a hexagonal lattice of carbon, so that is what
- * sits behind it - not an abstract gradient. The sheet is built in three
- * dimensions, projected through a camera so bonds nearer the viewer are
- * brighter and thicker, and charge carriers run along the bonds the way they
- * do in the real material.
+ * Stack two hexagonal lattices at a small relative angle and they interfere:
+ * where the atoms of one fall between the atoms of the other the sheet reads
+ * open, where they line up it reads dense, and that beat is enormously larger
+ * than either lattice. It is called a moire, and at a twist of about 1.1
+ * degrees - the magic angle - twisted bilayer graphene stops being two sheets
+ * of carbon and becomes a superconductor. It is the most talked-about result
+ * in the field this decade.
  *
- * The first version of this redrew all of that every frame: a standing wave,
- * a drifting camera and live parallax meant every node had to be projected
- * and every bond stroked sixty times a second. Measured on a throttled phone
- * that was 4,886 canvas operations per frame, the page settled at 30fps, and
- * three quarters of frames missed their budget. The sheet was costing more
- * than the application.
+ * What was here before was a single honeycomb in perspective, which is a
+ * pattern rather than a phenomenon: chicken wire, and the background of every
+ * chemistry stock photograph. This is the same material doing the thing that
+ * made people care about it.
  *
- * So the work is split by what actually changes. The sheet is painted once,
- * into its own layer, and then moved by the compositor - a transform costs
- * the processor nothing, which is the whole reason to prefer one. Only the
- * carriers are redrawn, and there are fourteen of them, each leaving a short
- * fading trail. Per frame that is a few hundred operations instead of five
- * thousand, and the layer clears only the boxes those trails occupy rather
- * than its whole surface.
+ * It is drawn rather than simulated, and that is the whole of the engineering.
+ * The beat between two hexagonal lattices twisted by theta is itself a
+ * hexagonal lattice, of period a / (2 sin(theta/2)) and turned by half the
+ * twist. So there is no need to lay one lattice over another and hope the
+ * interference comes out: the superlattice can be painted directly, once, and
+ * a change of twist is then a change of scale - and a scale on a finished
+ * picture costs the processor nothing.
  *
- * What that trades away is the standing wave: the sheet no longer breathes,
- * because a deforming sheet cannot be painted once. It drifts and it
- * conducts, which is the part worth having.
+ * The first attempt did lay two tiled images over each other. Measured on a
+ * throttled desktop that cost 50ms of every frame standing still, and no
+ * arrangement of layer size, containment or promotion moved it: repeatedly
+ * blitting a small tile across a large area is simply expensive. Painting
+ * once and transforming is the approach that measured no dropped frames at
+ * all before, and does again.
  *
- * It pauses when the tab is hidden, and anyone who has asked for reduced
- * motion gets the sheet with no drift and no carriers at all.
+ * It is deliberately quiet. A moving interference pattern at high contrast is
+ * a known migraine and seizure trigger, so this one is low-contrast, slow, and
+ * switched off entirely for anybody who has asked for reduced motion.
  */
-(function () {
+(function (global) {
+  "use strict";
+
   const host = document.getElementById("lattice");
   if (!host) return;
 
-  const reduce = window.matchMedia
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = global.matchMedia
+    && global.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const SIDE = 52;          // hexagon edge in world units
-  const TRAIL = 46;         // points of path kept behind each carrier
-  const FOV = 900;          // camera focal length
-  const DEPTH = 1950;       // camera distance
-  const TILT = -0.66;       // how far the sheet lies back
-  const YAW = 0.07;
-  const BLEED = 0.14;       // extra sheet beyond the viewport, for drifting
-  const CARRIERS = 14;
+  /* The only screens not drawn on an opaque panel, and so the only ones
+     where any of this can be seen at all. */
+  const SHOWS_THE_SHEET = new Set(["ask", "concept"]);
 
-  // Two layers so the two jobs stay apart: the sheet is painted once and
-  // never touched again, the carriers are cleared and redrawn.
-  // Both canvases live inside one wrapper so a single compositor layer
-  // carries them, and the drift is a CSS animation on that wrapper rather
-  // than arithmetic in the frame loop. The host above it takes the parallax,
-  // so the two transforms never fight over the same property.
-  const drift = document.createElement("div");
-  drift.className = "lat-drift";
-  const sheet = document.createElement("canvas");
-  const flow = document.createElement("canvas");
-  sheet.className = "lat-sheet";
-  flow.className = "lat-flow";
-  drift.appendChild(sheet);
-  drift.appendChild(flow);
-  host.appendChild(drift);
-  const sctx = sheet.getContext("2d");
-  const fctx = flow.getContext("2d", { alpha: true });
-  if (!sctx || !fctx) return;
+  const A = 22;               // the lattice constant, in pixels
+  const TWIST_MIN = 1.1;      // the magic angle
+  const TWIST_MAX = 2.2;      // and far enough off it for the beat to halve
+  const BREATH_MS = 62000;    // one slow breath between the two
+  const BLEED = 0.10;         // enough margin that turning shows no edge
 
-  let w = 0, h = 0, dpr = 1, cw = 0, ch = 0;
-  let nodes = [], bonds = [], pulses = [];
-  let raf = 0, running = false, last = 0;
+  const rad = (d) => d * Math.PI / 180;
+  /* The moire of two hexagonal lattices twisted by theta has this period.
+     At 1.1 degrees it is about fifty times the lattice itself, which is why
+     the beat is the thing you see and the lattice is only texture. */
+  const periodOf = (deg) => A / (2 * Math.sin(rad(deg) / 2));
 
-  const css = (name, fallback) =>
-    getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    || fallback;
+  const css = (n, f) => getComputedStyle(document.documentElement)
+    .getPropertyValue(n).trim() || f;
 
-  /* ---- geometry ---------------------------------------------------- */
+  /* ---- one canvas ----------------------------------------------------
+     Three full-screen layers - the lattice, the beat and a vignette - cost
+     exactly one frame each on a machine with no graphics card, measured:
+     16.7ms apiece, 50ms together, standing still. A real machine blends
+     them on the card for nothing, but three layers is the wrong shape
+     anyway, so there is one.
 
-  /* Six vertices per hexagon, deduplicated. An earlier version placed
-     vertices on a triangular grid and joined any pair one bond apart, but on
-     that grid the nearest neighbour sits at 1.73 bond lengths, so no pair
-     ever matched and the sheet had no bonds at all. */
-  function build() {
-    nodes = []; bonds = [];
-    const R = SIDE;
-    const colW = Math.sqrt(3) * R;
-    const rowH = 1.5 * R;
-    const spanX = Math.max(cw, 900) * 1.7;
-    const spanY = Math.max(ch, 700) * 1.7;
-    const cols = Math.ceil(spanX / colW) + 2;
-    const rows = Math.ceil(spanY / rowH) + 2;
+     The lattice never changes with the twist, and it is 1,400 hexagons; the
+     beat changes constantly and is twelve. So the lattice is drawn once
+     into an off-screen canvas and blitted, and a repaint is that blit plus
+     twelve hexagons plus a gradient. */
 
-    const index = new Map();
-    const key = (x, y) => Math.round(x / 2) + ":" + Math.round(y / 2);
-    const vertex = (x, y) => {
-      const k = key(x, y);
-      let id = index.get(k);
-      if (id === undefined) {
-        id = nodes.length;
-        index.set(k, id);
-        nodes.push({ x, y, sx: 0, sy: 0, s: 1, adj: [] });
-      }
-      return id;
-    };
+  const view = document.createElement("canvas");
+  view.className = "lat-c";
+  view.setAttribute("aria-hidden", "true");
+  host.appendChild(view);
+  const cache = document.createElement("canvas");
+  /* The vignette never changes either, and building a radial gradient and
+     filling two million pixels with it on every repaint was most of a
+     70ms block. It is drawn once and blitted like the lattice. */
+  const veil = document.createElement("canvas");
 
-    const seen = new Set();
-    for (let c = 0; c < cols; c++) {
-      for (let r = 0; r < rows; r++) {
-        const cx = (c - cols / 2) * colW + (r % 2 ? colW / 2 : 0);
-        const cy = (r - rows / 2) * rowH;
-        const ring = [];
+  let w = 0, h = 0, cw = 0, ch = 0, dpr = 1;
+
+  /* Columns `from` up to `to`, so a big lattice can be laid down over
+     several frames instead of in one 165ms block that swallows a tap. */
+  function hexes(ctx, r, stroke, width, alpha, from, to) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.lineJoin = "round";
+    ctx.globalAlpha = alpha;
+    const stepX = 1.5 * r;
+    const stepY = Math.sqrt(3) * r;
+    const first = from === undefined ? -1 : from;
+    const last = to === undefined ? Infinity : to;
+    for (let i = first; i * stepX < cw + r && i < last; i++) {
+      for (let j = -1; j * stepY < ch + r; j++) {
+        const x = i * stepX;
+        const y = j * stepY + (Math.abs(i % 2) === 1 ? stepY / 2 : 0);
+        ctx.beginPath();
         for (let k = 0; k < 6; k++) {
-          const a = Math.PI / 180 * (60 * k - 30);
-          ring.push(vertex(cx + R * Math.cos(a), cy + R * Math.sin(a)));
+          const a = (Math.PI / 3) * k;
+          const px = x + r * Math.cos(a);
+          const py = y + r * Math.sin(a);
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         }
-        for (let k = 0; k < 6; k++) {
-          const a = ring[k], b = ring[(k + 1) % 6];
-          const bk = a < b ? a + ":" + b : b + ":" + a;
-          if (seen.has(bk)) continue;
-          seen.add(bk);
-          bonds.push({ a, b });
-        }
+        ctx.closePath();
+        ctx.stroke();
       }
     }
-    bonds.forEach((bd, i) => { nodes[bd.a].adj.push(i); nodes[bd.b].adj.push(i); });
-    pulses = [];
-    for (let i = 0; i < CARRIERS; i++) pulses.push(spawn());
+    ctx.globalAlpha = 1;
   }
 
-  function spawn() {
-    let bond = (Math.random() * bonds.length) | 0;
-    for (let tries = 0; tries < 12; tries++) {
-      const bd = bonds[bond], a = nodes[bd.a], b = nodes[bd.b];
-      if (a.s && b.s && (a.s + b.s) / 2 > 0.42) break;
-      bond = (Math.random() * bonds.length) | 0;
+  function size() {
+    if (laying) { cancelAnimationFrame(laying); laying = 0; }
+    dpr = Math.min(2, global.devicePixelRatio || 1);
+    w = global.innerWidth;
+    h = global.innerHeight;
+    cw = Math.round(w * (1 + BLEED * 2));
+    ch = Math.round(h * (1 + BLEED * 2));
+    for (const c of [view, cache, veil]) {
+      c.width = Math.round(cw * dpr);
+      c.height = Math.round(ch * dpr);
     }
-    return { bond: bond, u: Math.random(),
-             dir: Math.random() < 0.5 ? 1 : -1,
-             speed: 0.026 + Math.random() * 0.030,
-             life: 0, max: 1600 + Math.random() * 1400,
-             pts: [], box: null };
+    view.style.width = cw + "px";
+    view.style.height = ch + "px";
+    view.style.left = -Math.round(w * BLEED) + "px";
+    view.style.top = -Math.round(h * BLEED) + "px";
+
+    // The lattice: texture, never the subject, and never redrawn.
+    const g = cache.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    layDown(g, 0);
+
+    const v = veil.getContext("2d");
+    if (!v) return;
+    v.setTransform(dpr, 0, 0, dpr, 0, 0);
+    v.clearRect(0, 0, cw, ch);
+    const bg = css("--bg", "#131210");
+    const grad = v.createRadialGradient(cw / 2, ch * 0.42, 0,
+                                        cw / 2, ch * 0.42, Math.max(cw, ch) * 0.62);
+    grad.addColorStop(0, bg);
+    grad.addColorStop(0.45, bg);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    v.globalAlpha = 0.82;
+    v.fillStyle = grad;
+    v.fillRect(0, 0, cw, ch);
+    v.globalAlpha = 1;
   }
 
-  /* ---- camera ------------------------------------------------------
-     Projected once, at a fixed camera. Nothing here runs per frame, which
-     is the entire point: a sheet that is never re-projected can be painted
-     into a layer and moved by the compositor instead. */
-  function project() {
-    const ca = Math.cos(TILT), sa = Math.sin(TILT);
-    const cb = Math.cos(YAW), sb = Math.sin(YAW);
-    for (const n of nodes) {
-      const y1 = n.y * ca;
-      const z1 = n.y * sa;
-      const x2 = n.x * cb + z1 * sb;
-      const z2 = -n.x * sb + z1 * cb;
-      const d = DEPTH + z2;
-      const s = d > 1 ? FOV / d : 0;
-      n.sx = cw / 2 + x2 * s;
-      n.sy = ch * 0.44 + y1 * s;
-      n.s = s;
-    }
-  }
+  /* Laying 1,400 hexagons down in one go was a 165ms block - long enough
+     that a tap during it would have gone unanswered. A slice at a time,
+     repainting what has been laid so far, costs nothing anybody can feel
+     and the sheet arrives over about a second. */
+  /* Two columns is about fifty hexagons, which measures well under a
+     frame. Twelve was three hundred, and three hundred hexagon strokes in
+     one go is itself a long task - the slicing was right and the slice
+     was far too big. */
+  const SLICE = 2;            // columns per frame
+  let laying = 0;
 
-  /* ---- the sheet, painted once ------------------------------------- */
-
-  function paintSheet() {
-    const line = css("--lattice-line", "rgba(120,130,140,.45)");
-    const node = css("--lattice-node", "rgba(120,130,140,.5)");
-    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sctx.clearRect(0, 0, cw, ch);
-    sctx.lineCap = "round";
-
-    for (const bd of bonds) {
-      const a = nodes[bd.a], b = nodes[bd.b];
-      if (!a.s || !b.s) continue;
-      const depth = (a.s + b.s) / 2;
-      // Nearer bonds are thicker and brighter; the far edge falls away.
-      const fade = Math.max(0, Math.min(1, (depth - 0.25) / 0.45));
-      if (fade <= 0.02) continue;
-      sctx.globalAlpha = 0.10 + fade * 0.55;
-      sctx.lineWidth = 0.35 + fade * 1.05;
-      sctx.strokeStyle = line;
-      sctx.beginPath();
-      sctx.moveTo(a.sx, a.sy);
-      sctx.lineTo(b.sx, b.sy);
-      sctx.stroke();
-    }
-    sctx.fillStyle = node;
-    for (const n of nodes) {
-      const fade = Math.max(0, Math.min(1, (n.s - 0.3) / 0.45));
-      if (fade <= 0.05) continue;
-      sctx.globalAlpha = fade * 0.5;
-      sctx.beginPath();
-      sctx.arc(n.sx, n.sy, 0.5 + fade * 1.1, 0, 6.2832);
-      sctx.fill();
-    }
-    sctx.globalAlpha = 1;
-  }
-
-  /* ---- the carriers, the only thing drawn per frame ----------------- */
-
-  function advance(dt) {
-    for (let i = 0; i < pulses.length; i++) {
-      const p = pulses[i];
-      p.life += dt;
-      p.u += p.dir * p.speed * (dt / 16.67);
-      if (p.u > 1 || p.u < 0) {
-        // Turn the corner onto a bond that shares this node.
-        const bd = bonds[p.bond];
-        const at = p.u > 1 ? (p.dir > 0 ? bd.b : bd.a) : (p.dir > 0 ? bd.a : bd.b);
-        const adj = nodes[at].adj;
-        const next = adj[(Math.random() * adj.length) | 0];
-        const nb = bonds[next];
-        p.bond = next;
-        p.dir = nb.a === at ? 1 : -1;
-        p.u = nb.a === at ? 0 : 1;
-      }
-      const bd2 = bonds[p.bond];
-      if (bd2) {
-        const a = nodes[bd2.a], b = nodes[bd2.b];
-        p.pts.push({ x: a.sx + (b.sx - a.sx) * p.u,
-                     y: a.sy + (b.sy - a.sy) * p.u });
-        if (p.pts.length > TRAIL) p.pts.shift();
-      }
-      if (p.life > p.max) {
-        const box = p.box;
-        pulses[i] = spawn();
-        pulses[i].box = box;       // so the old mark is still wiped
-      }
+  function layDown(g, from) {
+    const line = css("--lattice-line", "rgba(150,160,168,.125)");
+    const stepX = 1.5 * A;
+    const columns = Math.ceil((cw + A) / stepX) + 2;
+    hexes(g, A, line, 1, 1, from - 1, from + SLICE);
+    if (from + SLICE < columns) {
+      laying = requestAnimationFrame(() => layDown(g, from + SLICE));
+    } else {
+      // Only now is there anything worth showing, and composing after
+      // every slice meant a hundred full repaints instead of one.
+      laying = 0;
+      painted = -1;
+      compose();
     }
   }
 
-  /* Only what moved is cleared.
-     Clearing the whole layer wiped 1,996 by 4,320 pixels every frame to draw
-     seven dots, and that alone was dropping one frame in five on a throttled
-     phone. Each carrier remembers the box it drew into and clears that box
-     instead - seven small rectangles rather than one enormous one. */
-  function paintFlow() {
-    const glow = css("--lattice-glow", "#7FD4E8");
-    fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (const p of pulses) {
-      if (!p.box) continue;
-      fctx.clearRect(p.box[0], p.box[1], p.box[2], p.box[3]);
-      p.box = null;
-    }
-    fctx.lineCap = "round";
-    fctx.strokeStyle = glow;
-    for (const p of pulses) {
-      const bd = bonds[p.bond];
-      if (!bd) continue;
-      const a = nodes[bd.a], b = nodes[bd.b];
-      const depth = (a.s + b.s) / 2;
-      if (depth < 0.3) continue;
-      const fade = Math.max(0, Math.min(1, (depth - 0.3) / 0.45));
-      // Fade in and out over the carrier's life so none of them pops.
-      const life = Math.min(1, p.life / 260) * Math.min(1, (p.max - p.life) / 260);
-      const alpha = fade * Math.max(0, life) * 0.85;
-      if (alpha <= 0.02) continue;
-      const pts = p.pts;
-      if (pts.length < 2) continue;
-      const width = 0.9 + fade * 1.9;
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      // Oldest segment first, so the head is drawn over its own trail.
-      for (let k = 1; k < pts.length; k++) {
-        const q = pts[k - 1], r = pts[k];
-        const along = k / (pts.length - 1);          // 0 at the tail, 1 at the head
-        fctx.globalAlpha = alpha * along * along;
-        fctx.lineWidth = width * (0.35 + along * 0.65);
-        fctx.beginPath();
-        fctx.moveTo(q.x, q.y);
-        fctx.lineTo(r.x, r.y);
-        fctx.stroke();
-        if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x;
-        if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
-      }
-      const head = pts[pts.length - 1];
-      if (head.x < x0) x0 = head.x; if (head.x > x1) x1 = head.x;
-      if (head.y < y0) y0 = head.y; if (head.y > y1) y1 = head.y;
-      fctx.globalAlpha = alpha;
-      fctx.fillStyle = glow;
-      fctx.beginPath();
-      fctx.arc(head.x, head.y, width * 0.75, 0, 6.2832);
-      fctx.fill();
-      // Remember what to wipe next frame, padded for cap and head.
-      const pad = width * 2 + 2;
-      p.box = [x0 - pad, y0 - pad, (x1 - x0) + pad * 2, (y1 - y0) + pad * 2];
-    }
-    fctx.globalAlpha = 1;
+  /* The beat, over the lattice, under a vignette that keeps the middle of
+     the page calm enough to read on. */
+  function paint(deg) {
+    const g = view.getContext("2d");
+    if (!g) return;
+    const bg0 = css("--bg", "#131210");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    /* Opaque, not a veil. A layer the compositor can see through forces it
+       to blend against everything underneath on every frame; a layer it
+       cannot see through lets it skip all of that. Measured, that is the
+       difference between one dropped frame and none. So this canvas is the
+       page's background rather than something laid over it. */
+    g.globalAlpha = 1;
+    g.fillStyle = bg0;
+    g.fillRect(0, 0, cw, ch);
+    g.drawImage(cache, 0, 0, cw, ch);
+
+    const node = css("--lattice-node", "rgba(150,160,168,.17)");
+    const r = periodOf(deg);
+    g.save();
+    // The superlattice turns by half the twist.
+    g.translate(cw / 2, ch / 2);
+    g.rotate(rad(deg / 2));
+    g.translate(-cw / 2, -ch / 2);
+    hexes(g, r, node, Math.max(8, r * 0.11), 0.55);
+    hexes(g, r, node, Math.max(2, r * 0.03), 0.4);
+    g.restore();
+
+    g.globalAlpha = 1;
+    g.drawImage(veil, 0, 0, cw, ch);
   }
 
-  function frame(now) {
-    if (!running) return;
-    const dt = Math.min(48, now - (last || now));
-    last = now;
-    advance(dt);
-    paintFlow();
-    raf = requestAnimationFrame(frame);
+  /* ---- the twist ------------------------------------------------------
+     One number, written by whoever has something to say about it: the
+     section being read, how far down it the reader is, and a slow breath
+     when neither is saying anything. */
+
+  const SECTION_SPAN = 0.55;  // how far apart two sections sit
+  const SCROLL_SPAN = 0.7;    // how far a full page of reading turns it
+
+  let twist = TWIST_MIN;
+  let section = "ask";
+  let covered = false;        // is there an answer drawn on top of it
+  let base = TWIST_MIN;
+  let scrolled = 0;
+  let breath = 0;
+  let breathing = false;
+  let raf = 0, t0 = 0;
+
+  const showing = () => SHOWS_THE_SHEET.has(section) && !covered;
+
+  let painted = -1;
+  /* A repaint is cheap but not free, and the breath takes a minute to cross
+     a degree, so there is no sense redrawing it sixty times a second for a
+     change nobody could see. */
+  const STEP = 0.015;         // degrees worth redrawing for
+
+  function compose() {
+    const deg = Math.max(TWIST_MIN,
+      Math.min(TWIST_MAX, base + scrolled * SCROLL_SPAN + breath));
+    twist = deg;
+    host.style.setProperty("--twist", deg.toFixed(3) + "deg");
+    if (Math.abs(deg - painted) < STEP) return;
+    painted = deg;
+    paint(deg);
   }
 
-  function start() {
-    if (running || reduce || !bonds.length) return;
-    running = true; last = 0;
-    raf = requestAnimationFrame(frame);
+  /* Each section sits at its own angle, taken from its name so it is the
+     same angle every time it is opened. */
+  function angleFor(name) {
+    let x = 2166136261;
+    for (let i = 0; i < name.length; i++) {
+      x ^= name.charCodeAt(i);
+      x = Math.imul(x, 16777619) >>> 0;
+    }
+    return TWIST_MIN + (x % 1000) / 1000 * SECTION_SPAN;
   }
-  function stop() {
-    running = false;
+
+  function breathe(now) {
+    if (!breathing) { raf = 0; return; }
+    if (!t0) t0 = now;
+    const phase = ((now - t0) % BREATH_MS) / BREATH_MS;
+    // A sine rather than a sawtooth, so it eases at both ends instead of
+    // snapping back through every angle it has just come through.
+    breath = (TWIST_MAX - TWIST_MIN) * 0.5
+      * ((1 - Math.cos(phase * Math.PI * 2)) / 2);
+    compose();
+    raf = requestAnimationFrame(breathe);
+  }
+
+  function startBreathing() {
+    if (reduce || raf || !showing()) return;
+    breathing = true; t0 = 0;
+    raf = requestAnimationFrame(breathe);
+  }
+
+  function stopBreathing() {
+    breathing = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
   }
 
-  /* ---- size --------------------------------------------------------- */
-
-  function resize() {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
-    w = window.innerWidth;
-    h = window.innerHeight;
-    cw = Math.round(w * (1 + BLEED * 2));
-    ch = Math.round(h * (1 + BLEED * 2));
-    for (const c of [sheet, flow]) {
-      c.width = Math.round(cw * dpr);
-      c.height = Math.round(ch * dpr);
-      c.style.width = cw + "px";
-      c.style.height = ch + "px";
-      c.style.left = -Math.round(w * BLEED) + "px";
-      c.style.top = -Math.round(h * BLEED) + "px";
-    }
-    build();
-    project();
-    paintSheet();
-    if (!reduce) paintFlow();
+  function apply() {
+    const seen = showing();
+    host.classList.toggle("lat-off", !seen);
+    if (seen) startBreathing(); else stopBreathing();
   }
 
-  let resizeTimer = 0;
-  window.addEventListener("resize", () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resize, 200);
-  });
+  /* ---- reading turns the crystal ------------------------------------- */
+
+  let pending = 0;
+  function onScroll(ev) {
+    const el = ev.target;
+    if (!el || el === document || !el.closest) return;
+    // Running down a list of filters is not reading the page.
+    if (el.closest(".rail, .side, .drawer, .pal")) return;
+    const max = el.scrollHeight - el.clientHeight;
+    const k = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+    if (pending) return;
+    pending = requestAnimationFrame(() => { pending = 0; scrolled = k; compose(); });
+  }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stop(); else start();
+    if (document.hidden) stopBreathing(); else apply();
   });
+  global.addEventListener("resize", () => { size(); painted = -1; compose(); },
+    { passive: true });
+  if (!reduce) {
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  }
 
-  // The sheet is a few thousand strokes, once. Off the critical path, so it
-  // never delays the first thing the reader sees.
-  const begin = () => { resize(); start(); };
-  if (window.requestIdleCallback) requestIdleCallback(begin, { timeout: 1200 });
+  function begin() {
+    size();
+    apply();
+    compose();
+  }
+  if (global.requestIdleCallback) requestIdleCallback(begin, { timeout: 1200 });
   else setTimeout(begin, 120);
 
-  // Repainted once when the palette changes, rather than watched per frame.
-
-  /* Parallax, gentle enough to read as depth rather than as a toy. It writes
-     one transform at most once a frame and never reads layout, so it stays
-     on the compositor; on a touch screen there is no pointer to follow and
-     the listener is never attached. */
-  if (!reduce && window.matchMedia
-      && window.matchMedia("(pointer:fine)").matches) {
-    let px = 0, py = 0, queued = false;
-    const apply = () => {
-      queued = false;
-      host.style.transform = `translate3d(${px.toFixed(2)}%, ${py.toFixed(2)}%, 0)`;
-    };
-    window.addEventListener("pointermove", (e) => {
-      px = (e.clientX / window.innerWidth - 0.5) * -1.6;
-      py = (e.clientY / window.innerHeight - 0.5) * -1.2;
-      if (!queued) { queued = true; requestAnimationFrame(apply); }
-    }, { passive: true });
-  }
-})();
+  global.Lattice = {
+    twist: () => twist,
+    setTwist: (deg) => { stopBreathing(); base = deg; scrolled = 0; breath = 0; compose(); },
+    release: () => startBreathing(),
+    isBreathing: () => breathing,
+    isShowing: () => showing(),
+    range: () => [TWIST_MIN, TWIST_MAX],
+    periodOf,
+    angleFor,
+    /* A section opens: the sheets re-register to its own angle, and the
+       reader starts again at the top. */
+    section: (name) => {
+      section = String(name || "");
+      base = angleFor(section);
+      scrolled = 0;
+      apply();
+      compose();
+      return base;
+    },
+    /* The sheet is the opening screen's subject. The moment there is an
+       answer to read it is behind a scrolling column of text, where it
+       cannot be looked at - so it stands down until the reader comes back
+       to an empty page. */
+    cover: (yes) => { covered = !!yes; apply(); },
+  };
+})(window);

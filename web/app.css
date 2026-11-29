@@ -37,8 +37,8 @@
   --flag:#F08189; --flag-wash:rgba(240,129,137,.10);
   --good:#7FB48C;
   /* the sheet behind the page, in carbon */
-  --lattice-line:rgba(150,160,168,.24);
-  --lattice-node:rgba(150,160,168,.32);
+  --lattice-line:rgba(150,160,168,.125);
+  --lattice-node:rgba(150,160,168,.17);
   --lattice-glow:#8EBBDC;
   /* data, where colour is allowed to mean something */
   --c1:#7FB2D9; --c2:#C08A4E; --c3:#7FB48C; --c0:#6E7679;
@@ -1005,17 +1005,25 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    are redrawn, and the slow drift is a compositor animation on the wrapper
    rather than arithmetic in a frame loop. Nothing here may animate anything
    but transform and opacity. */
+/* Two sheets, one turned against the other. The beat between them is
+   itself a hexagonal lattice, so it is painted directly rather than hoped
+   for - and it is all painted into one canvas, because three full-screen
+   layers cost one frame each on a machine without a graphics card. */
 #lattice{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  transform:translate3d(0,0,0);transition:transform var(--t-slow) cubic-bezier(.22,1,.36,1)}
-.lat-drift{position:absolute;inset:0;will-change:transform;
-  animation:lat-drift 96s cubic-bezier(.45,0,.55,1) infinite alternate}
-.lat-sheet,.lat-flow{position:absolute;display:block}
+  --twist:1.1deg}
+/* Not merely hidden: a full-screen layer is still composited behind a
+   scrolling list even when something opaque is drawn over it. */
+#lattice.lat-off{display:none}
+/* Opaque: it is the page's background, not a veil over it, so the
+   compositor never blends it against anything. */
+.lat-c{position:absolute;display:block;will-change:transform;
+  background:var(--bg);
+  animation:lat-drift 142s cubic-bezier(.45,0,.55,1) infinite alternate}
 @keyframes lat-drift{
-  from{transform:translate3d(-1.1%,-0.8%,0) scale(1.015)}
-  to  {transform:translate3d(1.1%,0.9%,0) scale(1.035)}}
+  from{transform:translate3d(-0.7%,-0.5%,0)}
+  to  {transform:translate3d(0.7%,0.6%,0)}}
 @media (prefers-reduced-motion:reduce){
-  .lat-drift{animation:none;transform:none}
-  .lat-flow{display:none}}
+  .lat-c{animation:none}}
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
    screen of data it is interference, so those are opaque. */

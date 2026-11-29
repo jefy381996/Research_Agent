@@ -303,6 +303,69 @@ The agent adds five more files, used only when **Agent** mode is on:
 
 | Part | File | What it does |
 |---|---|---|
+## The sheet behind the opening screen
+
+Stack two hexagonal lattices at a small relative angle and they interfere:
+where the atoms of one fall between the atoms of the other the sheet reads
+open, where they line up it reads dense, and that beat is enormously larger
+than either lattice. It is called a **moire**, and at a twist of about 1.1
+degrees — the magic angle — twisted bilayer graphene stops being two sheets
+of carbon and becomes a superconductor.
+
+What was there before was a honeycomb in perspective, which is a pattern
+rather than a phenomenon: chicken wire, and the background of every chemistry
+stock photograph.
+
+It is **drawn, not simulated**, and that is the whole of the engineering. The
+beat between two lattices twisted by θ is itself a hexagonal lattice, of
+period `a / 2·sin(θ/2)` and turned by half the twist — so there is no need to
+lay one lattice over another and hope the interference comes out. At 1.1° the
+beat is about fifty times the lattice, which is why the beat is what you see
+and the lattice is only texture.
+
+The twist is one number that scrolling, navigation and a slow breath all
+write to. Each section has its own angle, taken from its name, so moving
+between sections re-registers the two sheets.
+
+### What it cost to get there
+
+Four approaches were measured before one was cheap enough, and the useful
+findings are the negative ones:
+
+| | |
+|---|---|
+| **Two tiled background images** | 50ms a frame, standing still. No arrangement of layer size, containment or promotion moved it — repeatedly blitting a small tile across a large area is simply expensive. |
+| **Three canvas layers** | 16.7ms each, exactly one frame apiece, and additive. An *empty* full-screen canvas costs nothing, so it is per-layer blending. |
+| **One canvas, repainting** | 70ms blocks every 0.85s — and the cause was not the drawing. It built a radial gradient and filled two million pixels with it **on every repaint**. |
+| **One canvas, everything pre-rendered** | zero long tasks, 1% late. |
+
+The lattice is laid down two columns at a time rather than in one go, because
+1,400 hexagons at once was a 165ms block — long enough that a tap during it
+would go unanswered. The first attempt at slicing used twelve columns, which
+is 300 hexagons, which is itself a long task: the slicing was right and the
+slice was far too big.
+
+The sheet shows only on the opening screen. Everywhere else it is behind an
+opaque panel where it cannot be seen — and a full-screen layer is still
+composited behind a scrolling list even when something solid is drawn over
+it, which cost 33ms of every frame scrolling the measurements.
+
+### One number this repository cannot measure honestly
+
+`tests/frame_cost.js` now measures a 1440px desktop as well as a 390px phone,
+because it only ever measured the phone and a full-screen background costs in
+proportion to the screen it covers. The desktop case was invisible, and it was
+50ms a frame — and had been for as long as there was a background at all, not
+as a result of this work.
+
+That number is reported but gated loosely, on purpose. Profiling attributes
+**0.5% of samples to this application's JavaScript** and the rest to the
+browser's own rasterising, and the container this runs in has no graphics
+card. An empty full-screen canvas costs nothing here; one with anything drawn
+in it costs a whole frame. On a machine with a card, that blending is free.
+The gate is therefore set to catch a regression that doubles it, rather than
+to assert a number this environment cannot measure.
+
 ## One palette, and one height
 
 The interface is dark, and only dark. A light theme was a second palette to
