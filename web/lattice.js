@@ -237,7 +237,7 @@
     });
   }
 
-  const QUIET = 0.76;         // how far down the middle of the page goes
+  const QUIET = 0.87;         // how far down the middle of the page goes
 
   /* ---- the work, cut into pieces --------------------------------------
      Laying a whole sheet in one go measured a 145ms block - long enough to

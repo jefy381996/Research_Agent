@@ -37,12 +37,12 @@
   --flag:#F08189; --flag-wash:rgba(240,129,137,.10);
   --good:#7FB48C;
   /* the sheet behind the page, in carbon */
-  --lattice-line:rgba(150,160,168,.17);
-  --lattice-node:rgba(168,186,200,.24);
+  --lattice-line:rgba(150,160,168,.085);
+  --lattice-node:rgba(168,186,200,.125);
   --lattice-glow:#8EBBDC;
-  --lattice-flake:rgba(173,196,214,.42);
-  --lattice-glow-soft:rgba(142,187,220,.075);
-  --lattice-glow-far:rgba(142,187,220,.022);
+  --lattice-flake:rgba(173,196,214,.20);
+  --lattice-glow-soft:rgba(142,187,220,.045);
+  --lattice-glow-far:rgba(142,187,220,.013);
   /* a growing film: a grain, its edge, and what both become
      once the grains have met and the film is continuous */
   --grain-fill:rgba(142,187,220,.07);
@@ -1070,6 +1070,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    scrolling list even when something opaque is drawn over it. */
 #lattice.lat-off{display:none}
 .lat-c{position:absolute;display:block}
+/* The beat swells and fades rather than sitting there at full strength:
+   one opacity on a layer the compositor already has, and the quietest
+   motion available. */
+.lat-over{animation:lat-breathe 26s var(--e-io) infinite alternate}
+@keyframes lat-breathe{from{opacity:.42}to{opacity:1}}
 /* Opaque: the bottom sheet is the page's background, not a veil over it,
    so the compositor never blends it against anything. The top sheet must
    NOT be - it is the one you are meant to see through. */
@@ -1110,10 +1115,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    still sliding six layers there is spending a phone's battery on a
    picture of nobody is looking at. */
 #lattice.lat-still .lat-d1,#lattice.lat-still .lat-d2,
-#lattice.lat-still .lat-flake,
+#lattice.lat-still .lat-over,#lattice.lat-still .lat-flake,
 #lattice.lat-still .lat-flake-spin{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){
-  .lat-d1,.lat-d2,.lat-flake,.lat-flake-spin{animation:none}
+  .lat-d1,.lat-d2,.lat-over,.lat-flake,.lat-flake-spin{animation:none}
   .lat-reg{transition:none}}
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
@@ -1363,46 +1368,6 @@ body{background:
              margin var(--t-slow) var(--e-out)}
 .research.settled{opacity:0;height:0;margin:0;overflow:hidden}
 
-/* ---- the film growing ------------------------------------------------
-   Graphene is grown by chemical vapour deposition: carbon lands on a metal
-   surface, islands nucleate, each grows out with its own grain orientation,
-   and the film is done when they have met. Coverage is the standard measure
-   of how far a growth has got, so coverage is the progress bar.
-   Fourteen small shapes, one transform each per step, and a transition long
-   enough that they are still growing when the next step arrives - so the
-   screen is never still while the agent is quiet. No canvas, no loop. */
-.cvd{position:relative;width:min(560px,100%);height:104px;overflow:hidden;
-  border-radius:12px;border:1px solid var(--line);background:var(--surf);
-  --cov:0;
-  animation:fade-in var(--t-slow) var(--e-out) both}
-.cvd-i{position:absolute;width:112px;height:112px;margin:0;
-  transform:translate(-50%,-50%) scale(0);
-  transition:transform var(--t-grow) var(--e-out);
-  will-change:transform}
-.cvd-i svg{width:100%;height:100%;display:block;overflow:visible}
-.cvd-i polygon{fill:var(--grain-fill);stroke:var(--grain-edge);stroke-width:1.1;
-  vector-effect:non-scaling-stroke}
-/* The grains have met: the boundaries between them stop being edges and the
-   surface reads as one sheet. */
-.cvd.is-sheet .cvd-i polygon{stroke:var(--grain-merged);fill:var(--grain-sheet)}
-.cvd.is-sheet .cvd-i{transition:transform var(--t-grow) var(--e-out)}
-/* carbon arriving */
-.cvd-feed{position:absolute;top:-40%;left:-60%;width:46%;height:180%;
-  background:linear-gradient(100deg,transparent,var(--grain-feed),transparent);
-  transform:translate3d(0,0,0) rotate(14deg);will-change:transform;
-  animation:cvd-feed 4.2s var(--e-io) infinite}
-@keyframes cvd-feed{
-  from{transform:translate3d(0,0,0) rotate(14deg)}
-  to  {transform:translate3d(360%,0,0) rotate(14deg)}}
-@media(max-width:780px){
-  .cvd{height:76px}
-  .cvd-i{width:84px;height:84px}
-}
-@media(prefers-reduced-motion:reduce){
-  .cvd-i{transition:none}
-  .cvd-feed{animation:none;opacity:0}
-}
-
 .rsteps{position:relative;list-style:none;margin:0;padding:2px 0 2px 28px;
   width:min(560px,100%);display:grid}
 /* the track the line runs along */
@@ -1423,9 +1388,12 @@ body{background:
 .rstep.is-done{color:var(--ink-2)}
 .rstep.is-done::before{background:var(--acc);border-color:var(--acc)}
 .rstep.is-now{color:var(--ink);font-weight:500}
-.rstep.is-now::before{background:var(--acc);border-color:var(--acc);
-  box-shadow:0 0 0 3px var(--acc-soft);
-  animation:beat 1.1s var(--e-io) infinite}
+/* The step being worked on swaps its marker for the turning structure,
+   in the same place and at the same size. No box, no panel: an icon
+   beside a line of text. */
+.rstep.is-now::before{display:none}
+.rspin{position:absolute;left:-28px;top:50%;width:16px;height:16px;
+  margin-top:-8px}
 @media(max-width:780px){
   .research{margin:2px 0 16px}
   .rsteps{font-size:13px}

@@ -2874,13 +2874,26 @@ function syncMode(mode) {
     : "Rules only. Instant and free.";
 }
 
+/* Nothing on screen names whoever is doing the thinking. Error text comes
+   straight back from a supplier and happily says so - "groq: model
+   openai/gpt-oss-120b is decommissioned" - so anything shown to a reader
+   goes through here first. It takes out supplier names and the
+   maker/model slugs they use, and leaves the sentence otherwise intact. */
+const SUPPLIERS = /\b(openai|anthropic|groq|together|mistral|cohere|deepseek|gemini|google|azure|bedrock|ollama|meta-llama|llama|gpt|claude|qwen)\b[-\w.\/:]*/gi;
+function plainError(text) {
+  return String(text || "")
+    .replace(SUPPLIERS, "the service")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 function handoffBanner(from, why) {
   const to = from === "instant" ? "the agent"
            : from === "mine" ? "your own data" : "instant mode";
   return `<div class="handoff">
     <span class="hio"><svg class="ic" viewBox="0 0 22 22"><use href="${
       from === "instant" ? "#i-spark" : from === "mine" ? "#i-flask" : "#i-bolt"}"/></svg></span>
-    <span><b>Trying ${esc(to)} instead.</b> ${esc(why)}</span></div>`;
+    <span><b>Trying ${esc(to)} instead.</b> ${esc(plainError(why))}</span></div>`;
 }
 
 async function ask(question, opts = {}) {
@@ -3917,8 +3930,13 @@ async function askAgent(question, opts = {}) {
           await sleep(PACE[ev.type] || 320);
         }
 
-        if (ev.type === "start") label.textContent = paced
-          ? `Replaying \u00b7 ${ev.model}` : `Working \u00b7 ${ev.model}`;
+        /* What is doing the thinking is not the reader's business and not
+           the client's either. It used to print the supplier's own name for
+           the model here - "Working - openai/gpt-oss-120b" - which tells
+           somebody being shown this product exactly which shelf it came off
+           and nothing they can use. The step labels say what is being done,
+           which is the part that matters. */
+        if (ev.type === "start") label.textContent = paced ? "Replaying" : "Working";
         else if (ev.type === "thinking") {
           const t = document.createElement("div");
           t.className = "think"; t.textContent = ev.text.slice(0, 260) + "…";
@@ -4017,7 +4035,7 @@ async function askAgent(question, opts = {}) {
     failed = String(err.message || err);
     if (opts.from) {
       out.innerHTML = `<div class="refusal"><h3>The agent could not be reached</h3>
-        <p>${esc(failed)}</p></div>`;
+        <p>${esc(plainError(failed))}</p></div>`;
     }
   } finally {
     // However this turn ended, it is over and it must not still be ticking.
