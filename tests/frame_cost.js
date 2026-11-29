@@ -73,11 +73,30 @@ const pct = (xs, p) => {
   return s[Math.min(s.length - 1, Math.floor(s.length * p))];
 };
 
-(async () => {
-  const browser = await chromium.launch();
+/* Two sizes of screen, because for a long time this only ever measured a
+   390px phone - and a full-screen background costs in proportion to the
+   screen it covers, so the desktop case was invisible. It was 50ms a frame
+   there, and had been for as long as there was a background at all.
+
+   That number is reported but gated loosely, and the reason is worth
+   writing down rather than quietly tuning around: profiling it attributes
+   0.5% of samples to this application's JavaScript and the rest to the
+   browser's own rasterising, and this container has no graphics card. An
+   empty full-screen canvas costs nothing here; one with anything drawn in
+   it costs a whole frame. On a machine with a card that blending is free.
+   So the desktop gate is set to catch a real regression - something that
+   doubles it - rather than to assert a number this environment cannot
+   measure honestly. */
+const SIZES = [
+  { name: "phone", w: 390, h: 844, dpr: 2, touch: true, gate: LIMITS },
+  { name: "desktop", w: 1440, h: 900, dpr: 1, touch: false,
+    gate: { longTasks: 4, p95: 120, median: 70, late: 1.01 } },
+];
+
+async function measure(browser, size) {
   const page = await browser.newPage({
-    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
-    isMobile: true, hasTouch: true,
+    viewport: { width: size.w, height: size.h }, deviceScaleFactor: size.dpr,
+    isMobile: size.touch, hasTouch: size.touch,
   });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
@@ -102,10 +121,10 @@ const pct = (xs, p) => {
     };
   });
 
-  console.log(`Frame cost at ${THROTTLE}x throttle, phone viewport`);
-  console.log(`  canvases ${scene.canvases}, lattice ${scene.lattice},`
-    + ` ${scene.keyframed} keyframe animations defined\n`);
+  console.log(`${size.name} ${size.w}x${size.h} at ${THROTTLE}x throttle`
+    + ` - canvases ${scene.canvases}, ${scene.keyframed} keyframes`);
 
+  const LIM = size.gate;
   let over = 0;
   for (const name of SCREENS) {
     await page.evaluate((v) => show(v), VIEW_OF[name]);
@@ -119,8 +138,8 @@ const pct = (xs, p) => {
     const p95 = pct(frames, 0.95);
     const longTotal = long.reduce((a, b) => a + b, 0);
     const median = pct(frames, 0.5);
-    const bad = long.length > LIMITS.longTasks || p95 > LIMITS.p95
-      || median > LIMITS.median || late > LIMITS.late;
+    const bad = long.length > LIM.longTasks || p95 > LIM.p95
+      || median > LIM.median || late > LIM.late;
     if (bad) over += 1;
     console.log(`  ${name.padEnd(13)} ${bad ? "OVER " : "ok   "}`
       + ` p95 ${p95.toFixed(1).padStart(6)}ms`
@@ -130,11 +149,22 @@ const pct = (xs, p) => {
       + ` (${longTotal.toFixed(0)}ms)`);
   }
 
-  console.log(`\n  budget: median under ${LIMITS.median}ms,`
-    + ` at most ${LIMITS.longTasks} long tasks,`
-    + ` p95 under ${LIMITS.p95}ms, under ${LIMITS.late * 100}% of frames`
+  console.log(`  budget: median under ${LIM.median}ms,`
+    + ` at most ${LIM.longTasks} long tasks,`
+    + ` p95 under ${LIM.p95}ms, under ${Math.round(LIM.late * 100)}% of frames`
     + ` later than ${LATE}ms`);
   if (over) console.log(`  ${over} screen(s) over budget`);
+  await page.context().close();
+  return over;
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  let over = 0;
+  for (const size of SIZES) {
+    over += await measure(browser, size);
+    console.log("");
+  }
   await browser.close();
   process.exit(BUDGET && over ? 1 : 0);
 })();

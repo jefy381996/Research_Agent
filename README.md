@@ -303,6 +303,139 @@ The agent adds five more files, used only when **Agent** mode is on:
 
 | Part | File | What it does |
 |---|---|---|
+## The sheet behind the opening screen
+
+Stack two hexagonal lattices at a small relative angle and they interfere:
+where the atoms of one fall between the atoms of the other the sheet reads
+open, where they line up it reads dense, and that beat is enormously larger
+than either lattice. It is called a **moire**, and at a twist of about 1.1
+degrees — the magic angle — twisted bilayer graphene stops being two sheets
+of carbon and becomes a superconductor.
+
+What was there before was a honeycomb in perspective, which is a pattern
+rather than a phenomenon: chicken wire, and the background of every chemistry
+stock photograph.
+
+It is **drawn, not simulated**, and that is the whole of the engineering. The
+beat between two lattices twisted by θ is itself a hexagonal lattice, of
+period `a / 2·sin(θ/2)` and turned by half the twist — so there is no need to
+lay one lattice over another and hope the interference comes out. At 1.1° the
+beat is about fifty times the lattice, which is why the beat is what you see
+and the lattice is only texture.
+
+The twist is one number that scrolling, navigation and a slow breath all
+write to. Each section has its own angle, taken from its name, so moving
+between sections re-registers the two sheets.
+
+### What it cost to get there
+
+Four approaches were measured before one was cheap enough, and the useful
+findings are the negative ones:
+
+| | |
+|---|---|
+| **Two tiled background images** | 50ms a frame, standing still. No arrangement of layer size, containment or promotion moved it — repeatedly blitting a small tile across a large area is simply expensive. |
+| **Three canvas layers** | 16.7ms each, exactly one frame apiece, and additive. An *empty* full-screen canvas costs nothing, so it is per-layer blending. |
+| **One canvas, repainting** | 70ms blocks every 0.85s — and the cause was not the drawing. It built a radial gradient and filled two million pixels with it **on every repaint**. |
+| **One canvas, everything pre-rendered** | zero long tasks, 1% late. |
+
+The lattice is laid down two columns at a time rather than in one go, because
+1,400 hexagons at once was a 165ms block — long enough that a tap during it
+would go unanswered. The first attempt at slicing used twelve columns, which
+is 300 hexagons, which is itself a long task: the slicing was right and the
+slice was far too big.
+
+The sheet shows only on the opening screen. Everywhere else it is behind an
+opaque panel where it cannot be seen — and a full-screen layer is still
+composited behind a scrolling list even when something solid is drawn over
+it, which cost 33ms of every frame scrolling the measurements.
+
+### One number this repository cannot measure honestly
+
+`tests/frame_cost.js` now measures a 1440px desktop as well as a 390px phone,
+because it only ever measured the phone and a full-screen background costs in
+proportion to the screen it covers. The desktop case was invisible, and it was
+50ms a frame — and had been for as long as there was a background at all, not
+as a result of this work.
+
+That number is reported but gated loosely, on purpose. Profiling attributes
+**0.5% of samples to this application's JavaScript** and the rest to the
+browser's own rasterising, and the container this runs in has no graphics
+card. An empty full-screen canvas costs nothing here; one with anything drawn
+in it costs a whole frame. On a machine with a card, that blending is free.
+The gate is therefore set to catch a regression that doubles it, rather than
+to assert a number this environment cannot measure.
+
+## One palette, and one height
+
+The interface is dark, and only dark. A light theme was a second palette to
+keep correct, a second set of contrast figures to check, and a second thing
+for a demo to get wrong. Graphene is carbon; carbon on a lit screen is a
+dark interface.
+
+Every control a finger lands on is `--ctl` tall — 44px where the browser
+reports a coarse pointer, 40px where it reports a fine one. Which applies is
+decided by the input device rather than the width of the window, because a
+tablet held in two hands is 1024 pixels wide and is still being poked with a
+thumb.
+
+`tests/layout_audit.js` measures nine screen sizes, from a 320px phone to a
+1920px desktop, across all nine sections — 81 measurements — and reports:
+
+| | |
+|---|---|
+| **overflow** | anything past the edge of the window |
+| **small-target** | controls under the size the pointing device needs |
+| **row-centres** | controls side by side whose centres do not line up |
+| **ragged-left/right** | cards in a column with different edges |
+| **short-bar** | a filled bar stopping short of its column |
+| **clipped** | text overflowing the box it was given |
+| **tiny-text** | anything under 11px |
+| **icon-sizes** | icons of different sizes in the same place |
+| **overlap** | two things a finger can hit in the same place |
+| **uneven-gaps** | unequal spacing between sibling cards |
+
+It found 298 real faults the first time it ran. The composer held three
+different control heights — 37, 48 and 56 — bottom-aligned so nothing lined
+up with anything, and the Ask button's label wrapped onto two lines at 320px
+and was then squeezed narrower than the word "Ask". A hundred and fifty-eight
+controls were too small for a thumb. The measurements pane overflowed its
+window at exactly 1024px. The empty state was 200px narrower than the cards
+above it.
+
+It now reports nothing, and runs in CI.
+
+### One spacing scale
+
+Underneath the alignment was a quieter problem. The stylesheet used
+**thirty-three different pixel values** for padding, margin and gap, and only
+a third of them sat on any scale at all: 13 in one place, 15 in another, 17
+in a third, with 5, 9 and 11 scattered through the rest. Each was reasonable
+on its own and none of them agreed with any other, which is what "it looks
+slightly cheap and I cannot say why" usually turns out to be.
+
+There are now **thirteen**, and they are a scale:
+
+    2  4  6  8  12  16  20  24  28  32  40  48  64
+
+Two-pixel steps where the eye can tell them apart, four through the middle,
+eight once the gaps are large enough that four stops reading as a change.
+283 declarations moved onto it, none by more than two pixels.
+
+And two tiers of box rather than four. The card types had arrived at four
+different paddings separately — `16px`, `16px 20px`, `20px`, `20px 24px` —
+so a card now takes `--pad-card`, a panel of prose takes `--pad-panel`, and a
+bar takes `--pad-bar`. Each is wider than it is tall by one step, because
+text wants more room at its sides than above it.
+
+`tests/test_spacing_scale.py` holds the line.
+
+Two things it is careful not to claim. It measures geometry, not beauty — a
+page can be perfectly aligned and still look wrong. And it only sees what is
+on screen: an element scrolled below the fold has a rectangle that happily
+overlaps the bar at the bottom of the window, which is not a fault, so the
+audit asks whether a finger put on a control would actually reach it.
+
 ## Speaking and listening
 
 One way, and nobody is asked to choose it.
@@ -327,6 +460,45 @@ What the key buys, measured by sending recorded speech through
 
 It costs about £0.03 per hour of talking, and silence is never sent, so a
 microphone left open in a quiet room bills nothing.
+
+The audio is played as it arrives rather than after it has all arrived. The
+supplier starts sending about half a second in and finishes at about two
+seconds, so waiting for the last byte cost a second and a half of silence
+after every question; the first word now comes at about one second. It is
+played at 1.18x, because the voice reads at about 110 words a minute where
+ordinary speech is nearer 150 — the supplier accepts a speed setting and
+ignores it, so the browser does it.
+
+### The sound of it still working
+
+An instant answer takes about half a second and needs no sound. The agent
+takes seconds — it calls tools, reads what comes back, checks its own
+citations — and in a voice conversation that is a long flat silence in which
+the only reasonable thought is that the thing has died.
+
+So the wait has a sound, and the sound carries information: a soft tap every
+two and a half seconds while it works, and a brighter one each time a step
+finishes, so progress can be heard without looking.
+
+It is a struck sheet, and that is not decoration. A suspended sheet of
+graphene is a real resonator — a drum one atom thick — so the tap is built
+the way a drum actually sounds. A circular membrane's modes are not
+whole-number multiples of its fundamental, and it is that inharmonic set,
+with the higher modes dying first, that stops a struck sheet sounding like a
+bell or a notification. The test checks those ratios rather than trusting
+them: 1.00, 1.59, 2.14, 2.30, 2.92.
+
+Nothing is heard by anyone who has not already pressed the microphone, it
+begins only after 2.2 seconds so short waits stay silent, and every way out
+of an agent turn silences it — including the `finally`, so no branch added
+later can leave it ticking.
+
+The end of an answer is watched for rather than waited for. The supplier
+sends a WAV header declaring two billion frames, because it does not know
+the length when it starts sending, so a browser can finish the audio and
+still believe there are twenty-four hours left — and the event that puts the
+ears back never arrives. From the outside that looks like "it only speaks
+one line": the first answer plays and the conversation never resumes.
 
 Two things the supplier requires, and neither is in this repository:
 

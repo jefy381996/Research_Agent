@@ -795,7 +795,6 @@ function runVoiceCommand(cmd) {
     case "silence": Voice.shutUp(); vbar(true, "Stopped."); return true;
     case "exit": stopVoice(); return true;
     case "repeat": voiceSay(VOICE.last || "I have not said anything yet."); return true;
-    case "theme": applyTheme(cmd.arg); voiceSay(`${cmd.arg} mode.`); return true;
     case "view": {
       show(cmd.arg);
       const label = document.querySelector(`.sitem[data-view="${cmd.arg}"]`);
@@ -2406,6 +2405,9 @@ function animateBlocks(root) {
 
 /* ── views ──────────────────────────────────────────────── */
 function show(v) {
+  // The two sheets re-register to this section's own angle, so moving
+  // between sections turns the crystal rather than sliding a panel.
+  if (window.Lattice) Lattice.section(v);
   document.querySelectorAll(".sitem").forEach((t) =>
     t.setAttribute("aria-selected", String(t.dataset.view === v
       || (v === "concept" && t.dataset.view === "explore"))));
@@ -2709,6 +2711,7 @@ async function ask(question, opts = {}) {
   busy = true;
   $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
+  if (window.Lattice) Lattice.cover(true);
 
   const turn = document.createElement("div");
   turn.className = "turn" + (opts.from ? " continued" : "");
@@ -3293,44 +3296,7 @@ $("nbs").addEventListener("click", (e) => {
   paintNotebook();
 });
 
-/* ── theme, palette, keyboard ───────────────────────────── */
-try { const s = localStorage.getItem("gba.theme"); if (s) document.documentElement.dataset.theme = s; }
-catch (e) {}
-/* What theme is actually showing right now: an explicit choice if one has
-   been made, otherwise whatever the operating system asked for.
-
-   This used to be decided by comparing the computed background colour against
-   the string "rgb(7,9,16)". The dark background is #07090D, which is
-   rgb(7,9,13), so the comparison never matched, the toggle always chose dark,
-   and once dark there was no way back to light. Read the state, do not
-   infer it from a pixel. */
-function currentTheme() {
-  const set = document.documentElement.dataset.theme;
-  if (set === "light" || set === "dark") return set;
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark" : "light";
-}
-
-function applyTheme(next) {
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("gba.theme", next); } catch (e) {}
-  const btn = $("theme");
-  if (btn) {
-    btn.setAttribute("aria-pressed", String(next === "dark"));
-    btn.title = next === "dark" ? "Switch to light" : "Switch to dark";
-  }
-  // The canvases read their colours from the stylesheet once per frame, but
-  // a paused one needs telling.
-  window.dispatchEvent(new CustomEvent("gba:theme", { detail: next }));
-}
-
-$("theme").addEventListener("click", () => {
-  // Cross-fade the whole page rather than snapping between palettes.
-  document.documentElement.classList.add("theming");
-  setTimeout(() => document.documentElement.classList.remove("theming"), 620);
-  applyTheme(currentTheme() === "dark" ? "light" : "dark");
-});
-applyTheme(currentTheme());
+/* ── palette, keyboard ─────────────────────────── */
 
 let palItems = [], palIdx = 0;
 const openPal = () => { $("palbd").hidden = false; $("pal").hidden = false;
@@ -3660,6 +3626,7 @@ async function askAgent(question, opts = {}) {
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
+  if (window.Lattice) Lattice.cover(true);
   let failed = null;              // set when the run ends without an answer
 
   const turn = document.createElement("div");
@@ -3689,7 +3656,14 @@ async function askAgent(question, opts = {}) {
   const anim = window.ResearchAnim
     ? ResearchAnim.create(turn.querySelector(".research"), {})
     : { step() {}, done() {}, stop() {} };
-  anim.live = true;      // true while the sheet is on screen and growing
+  anim.live = true;      // true while the steps are on screen and growing
+  /* The agent takes seconds, and in a voice conversation that is a silence
+     with nothing in it. It gets a sound instead - but only for somebody who
+     has already asked for audio; nothing makes a noise at a reader who is
+     working in silence. */
+  const waiting = VOICE.on && window.Waiting ? window.Waiting : null;
+  if (waiting) waiting.start();
+  const hush = () => { if (waiting) waiting.stop(); };
   const SAYS = {
     describe_library: "Checking what the library holds",
     search_measurements: "Searching the measurements",
@@ -3764,6 +3738,7 @@ async function askAgent(question, opts = {}) {
         else if (ev.type === "tool_call") {
           step("Calling", ev.name, "");
           anim.step(SAYS[ev.name] || "Working");
+          if (waiting) waiting.step();
           calls += 1;
         }
         else if (ev.type === "tool_result") {
@@ -3773,10 +3748,12 @@ async function askAgent(question, opts = {}) {
         else if (ev.type === "correcting") {
           step("Checking its own citations", "rewriting", "failed first pass");
           anim.step("Checking its own citations");
+          if (waiting) waiting.step();
         }
         else if (ev.type === "answer") {
           anim.live = false;
           anim.done();
+          hush();                      // the wait is over before a word of it
           voiceAfterAnswer(spokenAgentAnswer(ev.text));
           if (stage) { stage.classList.add("settled");
             setTimeout(() => stage.remove(), 700); }
@@ -3807,6 +3784,7 @@ async function askAgent(question, opts = {}) {
         }
         else if (ev.type === "error") {
           anim.live = false;
+          hush();
           anim.stop(); if (stage) stage.remove();
           turn.querySelector(".sdot").classList.remove("live");
           label.textContent = "Could not finish";
@@ -3845,6 +3823,7 @@ async function askAgent(question, opts = {}) {
     }
   } catch (err) {
     anim.live = false;
+    hush();
     anim.stop(); if (stage) stage.remove();
     failed = String(err.message || err);
     if (opts.from) {
@@ -3852,6 +3831,8 @@ async function askAgent(question, opts = {}) {
         <p>${esc(failed)}</p></div>`;
     }
   } finally {
+    // However this turn ended, it is over and it must not still be ticking.
+    hush();
     busy = false; $("send").disabled = false;
     if (failed && !opts.from) {
       // The agent could not answer. Instant always can, and costs nothing.
