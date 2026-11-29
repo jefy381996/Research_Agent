@@ -2441,7 +2441,7 @@ function animateBlocks(root) {
    screen with room for them. */
 function foldForPhone() {
   const phone = window.matchMedia("(max-width:780px)").matches;
-  const view = document.querySelector(".view:not([hidden])");
+  const view = document.querySelector(".view:not([hidden]):not(.peeling)");
   if (!view) return;
 
   const rail = view.querySelector(".rail");
@@ -2510,10 +2510,71 @@ function hexspinAll(root) {
   }
 }
 
+/* ---- changing section ------------------------------------------------
+   Graphite is layers, and graphene is what you get by peeling one off.
+   So a section change is a layer coming away and the next one dropping
+   into registry behind it, travelling the way the sidebar is ordered -
+   choose something further down and the new screen rises from below.
+
+   The outgoing section is taken out of flow for the fraction of a second
+   it is still on screen, so the two never fight over the same space, and
+   it is torn down by a timer as well as by the animation ending, because
+   an animation that never starts - a hidden tab, reduced motion - must
+   not leave a dead layer lying over the page. */
+
+const PEEL_ORDER = ["ask", "brief", "explore", "concept", "evidence",
+                    "properties", "calculator", "sources", "mydata", "notebook"];
+let shownView = "ask";
+let peelTimer = 0;
+
+function clearPeel() {
+  clearTimeout(peelTimer);
+  peelTimer = 0;
+  for (const el of document.querySelectorAll(".view.peeling")) {
+    el.classList.remove("peeling");
+    el.hidden = true;
+  }
+}
+
+function peel(leaving, to) {
+  clearPeel();
+  if (!leaving || leaving.dataset.view === to) return;
+  if (document.documentElement.classList.contains("booting")) return;
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const from = PEEL_ORDER.indexOf(shownView);
+  const next = PEEL_ORDER.indexOf(to);
+  const down = !(from >= 0 && next >= 0 && next < from);
+  const main = $("main");
+  if (main) main.style.setProperty("--peel", down ? "1" : "-1");
+  leaving.hidden = false;
+  leaving.classList.add("peeling");
+  peelTimer = setTimeout(clearPeel, 420);
+}
+
+/* One mark in the sidebar, moved rather than redrawn. */
+function markSection(v) {
+  const nav = document.querySelector(".snav");
+  if (!nav) return;
+  let mark = nav.querySelector(".snav-mark");
+  if (!mark) {
+    mark = document.createElement("i");
+    mark.className = "snav-mark";
+    mark.setAttribute("aria-hidden", "true");
+    nav.appendChild(mark);
+    nav.classList.add("has-mark");
+  }
+  const on = nav.querySelector('.sitem[aria-selected="true"]');
+  if (!on || !on.offsetHeight) { mark.classList.remove("on"); return; }
+  mark.style.setProperty("--y",
+    Math.round(on.offsetTop + (on.offsetHeight - mark.offsetHeight) / 2) + "px");
+  mark.classList.add("on");
+}
+
 function show(v) {
   // The two sheets re-register to this section's own angle, so moving
   // between sections turns the crystal rather than sliding a panel.
   if (window.Lattice) Lattice.section(v);
+  const leaving = document.querySelector(".view:not([hidden]):not(.peeling)");
   document.querySelectorAll(".sitem").forEach((t) =>
     t.setAttribute("aria-selected", String(t.dataset.view === v
       || (v === "concept" && t.dataset.view === "explore"))));
@@ -2536,6 +2597,17 @@ function show(v) {
   const section = document.querySelector(`.view[data-view="${v}"]`);
   if (section) mountPrimer(v, section.querySelector(".mid")
                               || section.querySelector(".pane") || section);
+
+  /* Last, and it has to be last. Peeling puts the section being left back
+     on screen - it cannot animate while it is display:none - and every
+     helper above asks for "the view that is not hidden" to decide what to
+     fold and what to explain. Run before them, this folded the screen the
+     reader was leaving and left the one they chose with its filter rail
+     stacked above the data: on a 320px phone the first measurement ended
+     up three and a half thousand pixels down the page. */
+  peel(leaving, v);
+  markSection(v);
+  shownView = v;
 }
 document.querySelectorAll(".sitem").forEach((t) =>
   t.addEventListener("click", () => show(t.dataset.view)));

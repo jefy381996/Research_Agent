@@ -101,12 +101,17 @@
        --t-amb   the sheets arriving, once, at the start
        --t-reg   two sheets sliding into a new registration
        --t-grow  an island of graphene widening while the agent works
+     And two for changing section, which is a whole screen rather than a
+     panel and so is allowed to take a little longer than one:
+       --t-page  the section arriving and settling into registry
+       --t-peel  the one before it coming away
      Staggers are capped: --stag per step, never more than --stag-n
      steps, so a list of fifty cards costs the same as a list of six. */
   --e-out:cubic-bezier(.2,.78,.26,1);
   --e-io:cubic-bezier(.4,0,.6,1);
   --t-fast:120ms; --t:160ms; --t-slow:200ms;
   --t-amb:900ms; --t-reg:1400ms; --t-grow:5200ms;
+  --t-page:280ms; --t-peel:170ms;
   --stag:20ms; --stag-n:5;
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -720,9 +725,36 @@ table.g td a{display:inline-flex;align-items:center;min-height:var(--row);
    Motion answers an action. Nothing moves on its own, nothing loops, and
    every transition below is disabled outright under prefers-reduced-motion. */
 
-/* --- switching sections ------------------------------------------------ */
-.view{animation:view-in var(--t) var(--e-out) both}
-@keyframes view-in{from{opacity:0;transform:translateY(6px)}}
+/* --- switching sections: exfoliation -----------------------------------
+   Graphite is layers held together by nothing much, and graphene is what
+   you get by peeling one off - the method that won the prize was sticky
+   tape. So changing section is a layer coming away and the next one
+   dropping into registry behind it, and which way it travels follows the
+   order in the sidebar, because the sections are a stack and you are
+   moving through it.
+   The outgoing layer is taken out of flow for the fraction of a second it
+   is still on screen, so the two never fight over the same space. */
+#main{position:relative}
+.view{animation:view-in var(--t-page) var(--e-out) both}
+@keyframes view-in{
+  from{opacity:0;
+       transform:translateY(calc(var(--peel,1) * 18px)) scale(.986)}}
+.view.peeling{position:absolute;inset:0;z-index:2;pointer-events:none;
+  animation:view-out var(--t-peel) var(--e-out) both}
+@keyframes view-out{
+  to{opacity:0;
+     transform:translateY(calc(var(--peel,1) * -14px)) scale(1.022)}}
+
+/* The sidebar keeps one mark, and it travels to the section you chose
+   rather than appearing there - two sheets coming into registry is the
+   same idea at the scale of a menu. */
+.snav{position:relative}
+.snav-mark{position:absolute;left:0;top:0;width:3px;height:18px;
+  border-radius:0 3px 3px 0;background:var(--acc);opacity:0;
+  transform:translateY(var(--y,0px));
+  transition:transform var(--t-page) var(--e-out),opacity var(--t) var(--e-out)}
+.snav-mark.on{opacity:1}
+.snav.has-mark .sitem[aria-selected="true"]::before{display:none}
 
 /* --- staggered reveal: set --i on the element ------------------------- */
 .rise{animation:rise-in var(--t-slow) var(--e-out) both;
@@ -1741,6 +1773,9 @@ html.booting .hero .badge i{transform-origin:left center;
   from{transform:scale(calc(var(--r) * .97));opacity:calc(var(--o) * .35)}
   to  {transform:scale(calc(var(--r) * 1.05));opacity:calc(var(--o) * .8)}}
 
+@media(prefers-reduced-motion:reduce){
+  .view,.view.peeling{animation:none}
+  .snav-mark{transition:none}}
 @media(prefers-reduced-motion:reduce){
   .vmem-r{transition:none}
   .vmem[data-state="speaking"] .vmem-r,
