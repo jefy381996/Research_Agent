@@ -147,7 +147,7 @@ jobs:
               print(c.execute("SELECT count(*) FROM paper_fulltext").fetchone()[0])
           PY
           )
-          git commit -m "Nightly full text: $(date -u +%Y-%m-%d), ${held} papers read in all"
+          git commit -m "Nightly full text: $(date -u +%Y-%m-%d), ${held} papers read tonight"
           for attempt in 1 2 3 4; do
             git pull --rebase origin "${GITHUB_REF_NAME}" && \
             git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
@@ -160,16 +160,28 @@ jobs:
       - name: Say how far through the library this has got
         if: always()
         run: |
+          # Two different numbers, and the first run reported them as one.
+          # The body text starts empty every night - it is never committed -
+          # so what is in it is tonight's reading. The ledger is seeded from
+          # the repository, so what is in that is every paper ever asked
+          # for. Dividing one by the other said "1% success" on a night that
+          # retrieved 54%.
           python - <<'PY'
-          import sqlite3, os
-          if not os.path.exists("data/fulltext.db"):
-              print("no body text was kept this run")
-          else:
+          import sqlite3, os, csv, gzip, io as _io
+          tonight_got = tonight_tried = 0
+          if os.path.exists("data/fulltext.db"):
               c = sqlite3.connect("file:data/fulltext.db?mode=ro", uri=True)
-              got = c.execute("SELECT count(*) FROM paper_fulltext").fetchone()[0]
-              tried = c.execute("SELECT count(*) FROM fulltext_tried").fetchone()[0]
-              print(f"  read in full : {got:,}")
-              print(f"  asked for    : {tried:,}")
-              if tried:
-                  print(f"  success rate : {got / tried:.0%}")
+              tonight_got = c.execute("SELECT count(*) FROM paper_fulltext").fetchone()[0]
+          ever = held = 0
+          if os.path.exists("data/fulltext-tried.csv.gz"):
+              with gzip.open("data/fulltext-tried.csv.gz", "rt", encoding="utf-8") as fh:
+                  for row in csv.DictReader(fh):
+                      ever += 1
+                      if (row.get("outcome") or "").strip() == "got":
+                          held += 1
+          print(f"  tonight      : {tonight_got:,} papers read")
+          print(f"  asked for    : {ever:,} in all, across every run")
+          print(f"  read in full : {held:,} of those")
+          if ever:
+              print(f"  hit rate     : {held / ever:.0%} over all time")
           PY
