@@ -799,6 +799,51 @@ function voiceSay(text, then) {
 /* Say the answer. Going back to listening afterwards is the engine's job,
    not this one's: the ears must not reopen until the speaking has actually
    stopped, and only the engine knows when that is. */
+/* Saying where it has got to, out loud, while it works.
+
+   Reading the label off each step was the obvious thing and it sounded
+   like a machine reading labels: "Querying the library directly."
+   "Fetching new work from OpenAlex." "Checking its own citations." Nobody
+   talks like that, and six of them in a row is worse than silence.
+
+   So it says something a person would say, it says it in its own words
+   rather than the interface's, it never says the same thing twice running,
+   and it only opens its mouth every few seconds - the point is to show
+   somebody they have not been forgotten, not to narrate a log. */
+const ALOUD = {
+  first: ["Let me look that up.", "One moment, I'm looking.",
+          "Right - let me find that."],
+  search: ["Going through the measurements now.",
+           "Still looking through the papers.",
+           "Reading what the library has on this."],
+  live: ["Checking for newer work on this.",
+         "Looking for anything published since."],
+  calc: ["Working the numbers.", "Just doing the arithmetic."],
+  verify: ["Checking the sources line up.", "Making sure these numbers hold up."],
+  slow: ["Still going.", "Nearly there.", "Bear with me."],
+};
+const ALOUD_FOR = {
+  live_search: "live", search_literature: "live",
+  calculate: "calc", convert_units: "calc", run_analysis: "calc",
+  verify: "verify",
+};
+let saidAt = 0, saidLast = "";
+const SAY_EVERY = 4200;
+
+function sayWhereItIsUpTo(what) {
+  if (!VOICE.on || !window.Voice || !Voice.narrate) return;
+  const now = Date.now();
+  const first = !saidAt;
+  if (!first && now - saidAt < SAY_EVERY) return;
+  const bucket = first ? "first" : (ALOUD_FOR[what] || "search");
+  const lines = ALOUD[bucket] || ALOUD.slow;
+  const choices = lines.filter((l) => l !== saidLast);
+  const line = choices[Math.floor(Math.random() * choices.length)] || lines[0];
+  saidAt = now;
+  saidLast = line;
+  Voice.narrate(line);
+}
+
 function voiceAfterAnswer(sentence) {
   if (!VOICE.on) return;
   voiceSay(sentence);
@@ -904,6 +949,7 @@ function heard(transcript) {
 
 function runHeard(question) {
   VOICE.busy = true;
+  saidAt = 0; saidLast = "";
   VOICE.lastQuestion = question;
   const engine = MODE === "agent" ? askAgent : ask;
   Promise.resolve(engine(question)).finally(() => {
@@ -954,10 +1000,19 @@ function startVoice() {
         VStage.open(stopVoice);
       }
       if (window.VStage && VStage.isOpen()) {
+        /* A progress line and an answer are the same state to the engine
+           and completely different to the person watching, so the stage
+           asks which it is. This is why the answer never used to bring the
+           structure back to the middle: the guard was "is the engine
+           busy", and the engine is still busy at the moment the answer
+           starts being read. */
+        const justTalkingThrough = window.Voice && Voice.isNarrating
+          && Voice.isNarrating();
         if (state === "speaking") {
-          // Only an answer brings it back to the middle; a step being read
-          // out is part of the working, not the end of it.
-          if (!VOICE.busy) { VStage.state("speaking"); VStage.caption(VOICE.last || ""); }
+          if (!justTalkingThrough) {
+            VStage.state("speaking");
+            VStage.caption(VOICE.last || "");
+          }
         } else if (state === "listening" || state === "hearing") {
           if (!VOICE.busy) {
             VStage.state("listening", window.Voice ? Voice.level : null);
@@ -2547,48 +2602,8 @@ function hexspinAll(root) {
   }
 }
 
-/* ---- changing section ------------------------------------------------
-   Graphite is layers, and graphene is what you get by peeling one off.
-   So a section change is a layer coming away and the next one dropping
-   into registry behind it, travelling the way the sidebar is ordered -
-   choose something further down and the new screen rises from below.
-
-   The outgoing section is taken out of flow for the fraction of a second
-   it is still on screen, so the two never fight over the same space, and
-   it is torn down by a timer as well as by the animation ending, because
-   an animation that never starts - a hidden tab, reduced motion - must
-   not leave a dead layer lying over the page. */
-
-const PEEL_ORDER = ["ask", "brief", "explore", "concept", "evidence",
-                    "properties", "calculator", "sources", "mydata", "notebook"];
-let shownView = "ask";
-let peelTimer = 0;
-
-function clearPeel() {
-  clearTimeout(peelTimer);
-  peelTimer = 0;
-  for (const el of document.querySelectorAll(".view.peeling")) {
-    el.classList.remove("peeling");
-    el.hidden = true;
-  }
-}
-
-function peel(leaving, to) {
-  clearPeel();
-  if (!leaving || leaving.dataset.view === to) return;
-  if (document.documentElement.classList.contains("booting")) return;
-  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const from = PEEL_ORDER.indexOf(shownView);
-  const next = PEEL_ORDER.indexOf(to);
-  const down = !(from >= 0 && next >= 0 && next < from);
-  const main = $("main");
-  if (main) main.style.setProperty("--peel", down ? "1" : "-1");
-  leaving.hidden = false;
-  leaving.classList.add("peeling");
-  peelTimer = setTimeout(clearPeel, 420);
-}
-
-/* One mark in the sidebar, moved rather than redrawn. */
+/* One mark in the sidebar, put where the chosen section is. It does not
+   travel: changing section is not an event. */
 function markSection(v) {
   const nav = document.querySelector(".snav");
   if (!nav) return;
@@ -2608,10 +2623,6 @@ function markSection(v) {
 }
 
 function show(v) {
-  // The two sheets re-register to this section's own angle, so moving
-  // between sections turns the crystal rather than sliding a panel.
-  if (window.Lattice) Lattice.section(v);
-  const leaving = document.querySelector(".view:not([hidden]):not(.peeling)");
   document.querySelectorAll(".sitem").forEach((t) =>
     t.setAttribute("aria-selected", String(t.dataset.view === v
       || (v === "concept" && t.dataset.view === "explore"))));
@@ -2642,9 +2653,7 @@ function show(v) {
      reader was leaving and left the one they chose with its filter rail
      stacked above the data: on a 320px phone the first measurement ended
      up three and a half thousand pixels down the page. */
-  peel(leaving, v);
   markSection(v);
-  shownView = v;
 }
 document.querySelectorAll(".sitem").forEach((t) =>
   t.addEventListener("click", () => show(t.dataset.view)));
@@ -2941,15 +2950,15 @@ async function ask(question, opts = {}) {
   busy = true;
   $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
-  if (window.Lattice) Lattice.cover(true);
 
   const turn = document.createElement("div");
   turn.className = "turn" + (opts.from ? " continued" : "");
   turn.innerHTML = (opts.from
       ? handoffBanner(opts.from, opts.why || "")
       : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
-    + `<div class="trace"><div class="trace-h">Working<button class="lnk" data-hide hidden>Hide</button></div>
-      <div class="tl"></div></div>
+    + `<div class="research" aria-hidden="true"></div>
+      <details class="trace"><summary class="trace-h">How it got there</summary>
+      <div class="tl"></div></details>
     <div class="out"></div>`;
   $("thread").appendChild(turn);
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2967,7 +2976,13 @@ async function ask(question, opts = {}) {
   const mayEscalate = !opts.from && worthEscalating(a);
   if (!mayEscalate) voiceAfterAnswer(spokenAnswer(a));
 
+  /* While it is working, one structure turning and what it is doing in
+     plain lines. The row of tool names and counts is the audit trail and
+     belongs with the answer, folded, not in front of somebody waiting. */
   const steps = traceFor(a);
+  const stage = window.ResearchAnim
+    ? ResearchAnim.create(turn.querySelector(".research"), { first: steps[0] ? steps[0][0] : null })
+    : null;
   const list = turn.querySelector(".tl");
   for (let i = 0; i < steps.length; i++) {
     const [w, d, n] = steps[i];
@@ -2976,8 +2991,18 @@ async function ask(question, opts = {}) {
     row.innerHTML = `<span class="d"></span><span class="w">${esc(w)}${d ? ` <b>${esc(d)}</b>` : ""}</span>
       <span class="n">${esc(n)}</span>`;
     list.appendChild(row);
-    await new Promise((r) => setTimeout(r, 130));
+    if (i > 0) {
+      if (stage) stage.step(w);
+      if (window.VStage && VStage.isOpen()) VStage.step(w);
+    }
+    /* Forty milliseconds, not a hundred and thirty. The reveal was theatre
+       and it was half a second of somebody waiting for an answer that was
+       already computed. */
+    await new Promise((r) => setTimeout(r, 40));
   }
+  if (stage) stage.done();
+  const researchEl = turn.querySelector(".research");
+  if (researchEl) researchEl.remove();
 
   const { html, refs } = renderAnswer(a);
   const out = turn.querySelector(".out");
@@ -2988,11 +3013,8 @@ async function ask(question, opts = {}) {
           : ""}
     <span class="dim">${refs.length} source${refs.length === 1 ? "" : "s"}</span></div>`;
   animateBlocks(out);
-  turn.querySelector("[data-hide]").hidden = false;
-  turn.querySelector("[data-hide]").addEventListener("click", (e) => {
-    const tl = turn.querySelector(".tl");
-    tl.hidden = !tl.hidden; e.target.textContent = tl.hidden ? "Show" : "Hide";
-  });
+  // The trail is a <details> now: it opens itself if anybody wants it.
+
   out.querySelector("[data-save]").addEventListener("click", (e) => {
     saveNote(question, out.innerText.slice(0, 900), refs.length);
     e.target.textContent = "Saved"; e.target.disabled = true;
@@ -3858,7 +3880,6 @@ async function askAgent(question, opts = {}) {
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
   $("hero").hidden = true; $("chips").hidden = true;
-  if (window.Lattice) Lattice.cover(true);
   let failed = null;              // set when the run ends without an answer
 
   const turn = document.createElement("div");
@@ -3884,8 +3905,13 @@ async function askAgent(question, opts = {}) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   /* Roughly what each step costs when the agent is really thinking, so a
      replay reads at the speed of work rather than the speed of a disk. */
-  const PACE = { start: 260, thinking: 900, tool_call: 620, tool_result: 540,
-                 correcting: 1100, answer: 700 };
+  /* A replayed answer is a recording, and it was being played back at the
+     speed the work originally took - nearly four seconds of deliberate
+     delay spread across six events, on top of whatever the page was doing.
+     Enough is kept that the steps arrive one at a time and can be read;
+     the rest was somebody waiting on purpose. */
+  const PACE = { start: 90, thinking: 260, tool_call: 190, tool_result: 150,
+                 correcting: 300, answer: 200 };
   const anim = window.ResearchAnim
     ? ResearchAnim.create(turn.querySelector(".research"), {})
     : { step() {}, done() {}, stop() {} };
@@ -3978,11 +4004,7 @@ async function askAgent(question, opts = {}) {
           const saying = SAYS[ev.name] || "Working";
           anim.step(saying);
           if (window.VStage && VStage.isOpen()) VStage.step(saying);
-          /* Read aloud while the agent works, so a conversation is not six
-             seconds of nothing. It goes through the same one channel the
-             answer uses, so the answer cuts it off rather than talking
-             over it. */
-          if (VOICE.on && window.Voice && Voice.narrate) Voice.narrate(saying);
+          sayWhereItIsUpTo(ev.name);
           if (waiting) waiting.step();
           calls += 1;
         }
@@ -3994,7 +4016,7 @@ async function askAgent(question, opts = {}) {
           step("Checking its own citations", "rewriting", "failed first pass");
           anim.step("Checking its own citations");
           if (window.VStage && VStage.isOpen()) VStage.step("Checking its own citations");
-          if (VOICE.on && window.Voice && Voice.narrate) Voice.narrate("Checking its sources");
+          sayWhereItIsUpTo("verify");
           if (waiting) waiting.step();
         }
         else if (ev.type === "answer") {
@@ -4091,7 +4113,11 @@ async function askAgent(question, opts = {}) {
         turn.querySelector(".sdot")?.classList.remove("live");
         label.textContent = "Stopped";
       }
-      syncMode("instant");
+      /* Out loud, the mode toggle is not something anybody can see, and
+         flipping it mid-conversation means the next thing they say also
+         goes to the wrong engine. The fall back answers this one question
+         and the conversation stays where it was. */
+      if (!VOICE.on) syncMode("instant");
       return ask(question, { from: "agent", why: failed });
     }
     $("ask").focus();

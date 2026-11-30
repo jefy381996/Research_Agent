@@ -971,6 +971,10 @@
     wantsToListen: () => want,
     canInterrupt: () => bargeIn,
     narrate,
+    /* Whether what is being said right now is a progress line rather than
+       an answer. The two sound the same to the engine and are completely
+       different to the person watching. */
+    isNarrating: () => narrating,
     /* The loudness of the room, as the engine already computes it for
        deciding whether anybody is talking. Exposed so the membrane in the
        voice bar can be driven by the actual microphone rather than by a

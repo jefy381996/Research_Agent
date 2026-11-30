@@ -242,12 +242,18 @@ input[type=number]{font-family:var(--mono)}
   color:var(--ink-3)}
 .q .t{font:400 22px/1.38 var(--display);letter-spacing:-.008em;padding-top:2px}
 
-.trace{border:1px solid var(--line);border-radius:var(--r-m);background:var(--surf);
-  overflow:hidden;box-shadow:var(--sh-1)}
-.trace-h{display:flex;align-items:center;gap:8px;padding:8px 16px;
-  border-bottom:1px solid var(--line);font:600 11px var(--sans);color:var(--ink-3);
-  letter-spacing:.02em}
-.trace-h .lnk{margin-left:auto;font-size:11.5px}
+/* The audit trail. It is the reason to trust the answer, so it stays - but
+   it belongs beside the answer, folded, not in front of somebody who is
+   waiting for one. Closed it is a line of text, not a panel. */
+.trace{border:0;border-radius:var(--r-m);background:none;box-shadow:none;margin:0}
+.trace[open]{border:1px solid var(--line);background:var(--surf);overflow:hidden}
+.trace-h{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;
+  padding:8px 0;font:600 11px var(--sans);color:var(--ink-3);letter-spacing:.02em}
+.trace[open] .trace-h{padding:8px 16px;border-bottom:1px solid var(--line)}
+.trace-h::-webkit-details-marker{display:none}
+.trace-h::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;
+  border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-left:4px}
+.trace[open] .trace-h::after{transform:rotate(-135deg)}
 .tr{display:grid;grid-template-columns:16px 1fr auto;gap:12px;align-items:center;
   padding:8px 16px;border-bottom:1px solid var(--line);font-size:12.5px;
   animation:rise var(--t) var(--e-out) both}
@@ -378,7 +384,11 @@ input[type=number]{font-family:var(--mono)}
 .fld span{display:block;font-size:11.5px;color:var(--ink-3);margin-bottom:6px}
 .range{display:flex;gap:8px;margin-bottom:12px}
 
-.pane{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+/* A flex column with no gap between its children: the explainer, the
+   header, the note and the grid were relying on their own padding to look
+   separated, and where one of them had none they finished flush against
+   each other and read as a single slab. */
+.pane{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:12px}
 .pane-h{flex:0 0 auto;display:flex;flex-wrap:wrap;justify-content:space-between;
   align-items:center;gap:16px;
   padding:12px 20px;background:var(--surf);border-bottom:1px solid var(--line)}
@@ -744,29 +754,12 @@ table.g td a{display:inline-flex;align-items:center;min-height:var(--row);
    Motion answers an action. Nothing moves on its own, nothing loops, and
    every transition below is disabled outright under prefers-reduced-motion. */
 
-/* --- switching sections: exfoliation -----------------------------------
-   Graphite is layers held together by nothing much, and graphene is what
-   you get by peeling one off - the method that won the prize was sticky
-   tape. So changing section is a layer coming away and the next one
-   dropping into registry behind it, and which way it travels follows the
-   order in the sidebar, because the sections are a stack and you are
-   moving through it.
-   The outgoing layer is taken out of flow for the fraction of a second it
-   is still on screen, so the two never fight over the same space. */
+/* --- switching sections ----------------------------------------------
+   Nothing. A section is a place, not an event: sliding one up as another
+   drops in reads as the page stretching, and it is in the way of somebody
+   who is simply looking for the measurements screen. The section changes
+   and it is there. */
 #main{position:relative}
-.view{animation:view-in var(--t-page) var(--e-out) both}
-@keyframes view-in{
-  from{opacity:0;
-       transform:translateY(calc(var(--peel,1) * 18px)) scale(.986)}}
-.view.peeling{position:absolute;inset:0;z-index:2;pointer-events:none;
-  animation:view-out var(--t-peel) var(--e-out) both}
-@keyframes view-out{
-  to{opacity:0;
-     transform:translateY(calc(var(--peel,1) * -14px)) scale(1.022)}}
-
-/* The sidebar keeps one mark, and it travels to the section you chose
-   rather than appearing there - two sheets coming into registry is the
-   same idea at the scale of a menu. */
 .snav{position:relative}
 .snav-mark{position:absolute;left:0;top:0;width:3px;height:18px;
   border-radius:0 3px 3px 0;background:var(--acc);opacity:0;
@@ -1076,47 +1069,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
    are redrawn, and the slow drift is a compositor animation on the wrapper
    rather than arithmetic in a frame loop. Nothing here may animate anything
    but transform and opacity. */
-/* Two sheets, one turned against the other, really laid over each other.
-   Sliding the top sheet by one of its own lattice vectors moves the beat
-   by a whole beat period and leaves the arrangement identical - so a loop
-   of forty pixels drives three hundred, seamlessly and forever, and every
-   frame of it is a transform the compositor already knows how to do.
-   Nothing here is ever repainted after the two sheets are laid down. */
-#lattice{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  --v1x:0px;--v1y:36px;--v2x:31px;--v2y:21px;--phase:0;
-  opacity:0;transition:opacity var(--t-amb) var(--e-out)}
-#lattice.lat-on{opacity:1}
-/* Not merely hidden: a full-screen layer is still composited behind a
-   scrolling list even when something opaque is drawn over it. */
-#lattice.lat-off{display:none}
-.lat-c{position:absolute;display:block}
-/* The beat swells and fades rather than sitting there at full strength:
-   one opacity on a layer the compositor already has, and the quietest
-   motion available. */
-/* The sheets are a texture, not an event. Nothing here moves. */
-/* Opaque: the bottom sheet is the page's background, not a veil over it,
-   so the compositor never blends it against anything. The top sheet must
-   NOT be - it is the one you are meant to see through. */
-.lat-under{background:var(--bg)}
-.lat-reg,.lat-d1,.lat-d2{position:absolute;inset:0;will-change:transform}
-.lat-reg{transition:transform var(--t-reg) var(--e-io)}
-/* Two slides along the top sheet's own two lattice vectors. The periods
-   share no common multiple inside an hour, so the beat never repeats. */
-
-.lat-flakes{position:absolute;inset:0}
-.lat-flake{position:absolute;width:var(--s);height:var(--s);
-  margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
-  opacity:var(--o)}
-.lat-flake-spin{position:absolute;inset:0}
-.lat-flake svg{width:100%;height:100%;display:block;overflow:visible}
-.lat-flake polygon{fill:none;stroke:var(--lattice-flake);stroke-width:1.4;
-  vector-effect:non-scaling-stroke}
-
-/* Behind an opaque panel nothing of this can be seen, and a compositor
-   still sliding six layers there is spending a phone's battery on a
-   picture of nobody is looking at. */
-@media (prefers-reduced-motion:reduce){
-  .lat-reg{transition:none}}
+/* The sheet that used to sit behind the page is gone. Two lattices with a
+   moire between them is a good picture of the material and a bad backdrop
+   for reading: with writing over the top, every bit of it is something
+   competing with the words. The page is its own colour now. */
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
    screen of data it is interference, so those are opaque. */
@@ -1549,22 +1505,12 @@ html.booting .hero .badge i{transform-origin:left center;
 }
 
 /* ═══════════ moving between screens ═══════════
-   Each screen arrives with its own content staggered behind it, so switching
-   tabs reads as a move rather than a repaint. */
-.view{animation:view-in var(--t-slow) var(--e-out) both}
-.view[data-view] .mid > *{animation:rise-in var(--t-slow) var(--e-out) both}
-.view[data-view] .mid > *:nth-child(1){animation-delay:0ms}
-.view[data-view] .mid > *:nth-child(2){animation-delay:var(--stag)}
-.view[data-view] .mid > *:nth-child(3){animation-delay:calc(var(--stag) * 2)}
-.view[data-view] .mid > *:nth-child(4){animation-delay:calc(var(--stag) * 3)}
-.view[data-view] .pane > *{animation:rise-in var(--t-slow) var(--e-out) both}
-.view[data-view] .pane > *:nth-child(1){animation-delay:0ms}
-.view[data-view] .pane > *:nth-child(2){animation-delay:var(--stag)}
-.view[data-view] .pane > *:nth-child(3){animation-delay:calc(var(--stag) * 2)}
-.view[data-view] .rail{animation:boot-side var(--t-slow) var(--e-out) both var(--t-fast)}
-
-/* the sidebar item you are on grows a filled marker rather than snapping */
-.sitem[aria-selected="true"]::before{transition:transform var(--t) var(--e-out)}
+   Nothing. The whole screen used to arrive with its blocks staggered in
+   behind it, which reads as the page stretching downward every time
+   somebody looks for the measurements. A section is a place: it is there,
+   or you are somewhere else. Cards still arrive on a stagger when they are
+   fetched, because that is the data turning up and is worth seeing. */
+.sitem[aria-selected="true"]::before{transition:none}
 @media(prefers-reduced-motion:reduce){
   .view,.view *,.rail{animation:none!important}
 }
