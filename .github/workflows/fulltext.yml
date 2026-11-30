@@ -1,0 +1,171 @@
+# Reading the papers, a few hundred a night.
+#
+# The library reads abstracts. An abstract is a summary written to be
+# attractive, and the numbers a researcher actually wants are in the results
+# section: a measured pilot over five papers found seven and a half times as
+# many measurements in the body as in the abstract of the same paper.
+#
+# This is slow work - Europe PMC answers in a couple of seconds and there are
+# thousands of papers to ask about - which makes it exactly the wrong job for
+# somebody to sit and watch. It is the right job for a machine that wakes up
+# every night, does a few hundred, and goes back to sleep.
+#
+# What persists and what does not matters here. The body text is a working
+# file of tens of megabytes that is never committed; the measurements read
+# out of it are the product, and they go into the packed library. So this
+# fetches and extracts in the same run, and what survives the run is the
+# library plus the ledger of which papers have been asked for. Nothing has to
+# be kept between nights except those two.
+
+name: Nightly full text
+
+on:
+  schedule:
+    # 02:41 UTC. Off the hour on purpose: jobs scheduled at :00 queue behind
+    # everybody else's, and this one has hours of work to get through.
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      papers:
+        description: 'How many papers to ask for'
+        required: false
+        default: '900'
+      retry_missing:
+        description: 'Also re-ask for papers that failed before'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+# Two of these running at once would ask for the same papers twice and race
+# each other to commit. Later runs wait rather than cancelling the one that
+# is part way through fetching.
+concurrency:
+  group: nightly-fulltext
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    # Six hours is the ceiling GitHub allows. Five leaves room to pack and
+    # commit after the fetching stops.
+    timeout-minutes: 300
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unpack the library and say what is in it
+        run: |
+          python - <<'PY'
+          import db
+          conn = db.connect()          # unpacks the archive on first use
+          for t in ("papers", "evidence", "properties"):
+              n = conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+              print(f"  {t:12} {n:>8,}")
+          PY
+
+      - name: Remember what it held, so the gate below has something to compare
+        id: before
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import db
+          c = db.connect()
+          for t in ("evidence", "properties"):
+              print(f"{t}={c.execute(f'SELECT count(*) FROM {t}').fetchone()[0]}")
+          PY
+
+      - name: Ask Europe PMC for the full text
+        run: |
+          python collect_fulltext.py \
+            --measured-first \
+            --limit "${{ github.event.inputs.papers || '900' }}" \
+            --workers 3 \
+            ${{ github.event.inputs.retry_missing == 'true' && '--retry-missing' || '' }}
+
+      - name: Read the measurements out of what arrived
+        run: python extract_fulltext.py
+
+      - name: Refuse to ship a library that lost rows
+        env:
+          WAS_EVIDENCE: ${{ steps.before.outputs.evidence }}
+          WAS_PROPERTIES: ${{ steps.before.outputs.properties }}
+        run: |
+          # A run that ends with fewer measurements than it started with has
+          # gone wrong, whatever it says in the log, and must not be packed
+          # and committed over the good copy.
+          python - <<'PY'
+          import os, sys, db
+          c = db.connect()
+          bad = False
+          for t, key in (("evidence", "WAS_EVIDENCE"), ("properties", "WAS_PROPERTIES")):
+              was = int(os.environ.get(key) or 0)
+              now = c.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+              print(f"  {t:12} {was:>8,} -> {now:>8,}  ({now - was:+,})")
+              if now < was:
+                  print(f"::error::{t} fell from {was} to {now}.")
+                  bad = True
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: Strip the derived tables and pack it
+        run: |
+          python make_shippable.py
+          python pack_db.py
+
+      - name: Commit the library and the ledger
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The packed library and the ledger are what survive. The body text
+          # is a working file and is deliberately not among these.
+          git add -f data/research_agent.db.zst data/fulltext-tried.csv.gz
+          if git diff --cached --quiet; then
+            echo "Nothing new was read. Nothing committed."
+            exit 0
+          fi
+          held=$(python - <<'PY'
+          import sqlite3, os
+          p = "data/fulltext.db"
+          if not os.path.exists(p):
+              print(0)
+          else:
+              c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+              print(c.execute("SELECT count(*) FROM paper_fulltext").fetchone()[0])
+          PY
+          )
+          git commit -m "Nightly full text: $(date -u +%Y-%m-%d), ${held} papers read in all"
+          for attempt in 1 2 3 4; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && \
+            git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            echo "push attempt $attempt failed, retrying"
+            sleep $((2 ** attempt))
+          done
+          echo "::error::Could not push the night's reading."
+          exit 1
+
+      - name: Say how far through the library this has got
+        if: always()
+        run: |
+          python - <<'PY'
+          import sqlite3, os
+          if not os.path.exists("data/fulltext.db"):
+              print("no body text was kept this run")
+          else:
+              c = sqlite3.connect("file:data/fulltext.db?mode=ro", uri=True)
+              got = c.execute("SELECT count(*) FROM paper_fulltext").fetchone()[0]
+              tried = c.execute("SELECT count(*) FROM fulltext_tried").fetchone()[0]
+              print(f"  read in full : {got:,}")
+              print(f"  asked for    : {tried:,}")
+              if tried:
+                  print(f"  success rate : {got / tried:.0%}")
+          PY

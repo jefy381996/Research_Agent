@@ -153,14 +153,22 @@ jobs:
             exit 1
           fi
 
-      - name: Strip the derived tables before committing
-        run: python make_shippable.py
+      - name: Strip the derived tables and pack it for shipping
+        run: |
+          python make_shippable.py
+          python pack_db.py
 
       - name: Commit only if something actually changed
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/papers.csv data/research_agent.db data/scorecard.csv
+          # The packed archives, not the databases themselves. This step used
+          # to add data/papers.csv and data/research_agent.db, both of which
+          # are in .gitignore - so git added nothing, saw no change, and the
+          # job reported "Nothing committed" after an hour and a half of
+          # collecting. The library ships packed and has done since it passed
+          # a hundred megabytes; the archives are what the repository holds.
+          git add -f data/papers.csv.zst data/research_agent.db.zst data/scorecard.csv
           if git diff --cached --quiet; then
             echo "No change in the data. Nothing committed."
             exit 0
