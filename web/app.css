@@ -1325,7 +1325,8 @@ body{background:
              margin var(--t-slow) var(--e-out)}
 .research.settled{opacity:0;height:0;margin:0;overflow:hidden}
 
-.rorb{width:72px;height:72px;flex:0 0 auto}
+.rorb{width:clamp(76px,14vmin,120px);height:clamp(76px,14vmin,120px);
+  flex:0 0 auto}
 .rorb .hexspin{width:100%;height:100%}
 .rorb .hexspin polygon{stroke-width:1.7}
 .research.is-done .rorb{display:none}
@@ -1660,13 +1661,17 @@ html.booting .hero .badge i{transform-origin:left center;
    it is already there to answer. It comes forward - larger, brighter,
    turning in earnest - and settles back when the work is done, rather than
    a different thing appearing somewhere else. */
-.heroorb{width:64px;height:64px;margin:28px auto 24px;
-  transform:scale(.72);opacity:.55;
+/* Sized against the smaller side of the screen, so it is the same size
+   relative to the device rather than the same number of pixels: large on
+   a desktop, large on a phone, never larger than the space it is in. */
+.heroorb{width:clamp(88px,17vmin,148px);height:clamp(88px,17vmin,148px);
+  margin:28px auto 24px;
+  transform:scale(.92);opacity:.62;
   transition:transform var(--t-reg) var(--e-out),opacity var(--t-reg) var(--e-out)}
 .heroorb .hexspin{width:100%;height:100%}
 .heroorb .hexspin polygon{stroke-width:1.7}
-html.working .heroorb{transform:scale(1.12);opacity:1}
-@media(max-width:640px){.heroorb{width:52px;height:52px;margin:20px auto 16px}}
+html.working .heroorb{transform:scale(1.14);opacity:1}
+@media(max-width:640px){.heroorb{margin:20px auto 16px}}
 @media(prefers-reduced-motion:reduce){.heroorb{transition:none}}
 
 /* ---- a voice conversation takes the screen ---------------------------
@@ -1696,7 +1701,7 @@ html.working .heroorb{transform:scale(1.12);opacity:1}
    to it. Listening, the microphone has the size of it; working, it goes up
    and out of the way to make room for the steps; speaking, it comes back.
    Scaling rather than resizing, so none of this costs a layout. */
-.vstage-orb{width:148px;height:148px;
+.vstage-orb{width:clamp(148px,32vmin,280px);height:clamp(148px,32vmin,280px);
   transform:translate3d(0,0,0) scale(calc(.82 + var(--lvl) * .30));
   transition:transform var(--t-reg) var(--e-out),opacity var(--t-slow) var(--e-out)}
 .vstage-orb .hexspin{width:100%;height:100%}
@@ -1719,8 +1724,7 @@ html.working .heroorb{transform:scale(1.12);opacity:1}
 .vstage-stop{font-size:13px;padding:8px 16px}
 
 @media(max-width:640px){
-  .vstage-orb{width:116px;height:116px}
-  .vstage[data-state="speaking"] .vstage-orb{width:104px;height:104px}
+  .vstage-orb{width:min(58vw,240px);height:min(58vw,240px)}
   .vstage-cap{font-size:15px}
   .vstage-step{font-size:14px}
 }

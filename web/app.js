@@ -3957,7 +3957,12 @@ async function askAgent(question, opts = {}) {
      with nothing in it. It gets a sound instead - but only for somebody who
      has already asked for audio; nothing makes a noise at a reader who is
      working in silence. */
-  const waiting = VOICE.on && window.Waiting ? window.Waiting : null;
+  /* The sound runs whenever the agent is working, not only in a
+     conversation. Agent mode is the slow one - tens of seconds of a
+     screen that cannot say much - and a floor under it is the difference
+     between waiting and wondering whether it has died. Instant mode stays
+     silent: half a second does not need a soundtrack. */
+  const waiting = window.Waiting || null;
   if (waiting) waiting.start();
   const hush = () => { if (waiting) waiting.stop(); };
   const SAYS = {
