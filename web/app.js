@@ -885,6 +885,10 @@ function heard(transcript) {
   }
 
   vbar(true, question === text ? text : `${text} → ${question}`);
+  if (window.VStage && VStage.isOpen()) {
+    VStage.state("working");
+    VStage.caption(question);
+  }
   $("ask").value = question;
 
   // Speaking while an answer is still being worked out used to throw the
@@ -922,6 +926,11 @@ function startVoice() {
   VOICE.on = true;
   markMic(true);
   vbar(true, "Listening…", "listening");
+  /* The stage is not opened here. It opens when the engine says it is
+     actually listening, because a microphone that never arrives - no
+     device, permission refused, a browser that cannot - would otherwise
+     leave a full-screen sheet over the application with nothing behind
+     it and no way back. */
   Voice.listen({
     onPartial: (text) => vbar(true, text, "listening"),
     onHeard: heard,
@@ -939,6 +948,25 @@ function startVoice() {
         } else if (state === "thinking") m.state("thinking");
         else if (state === "off") m.stop();
       }
+      if (window.VStage && VOICE.on
+          && (state === "listening" || state === "hearing") && !VStage.isOpen()) {
+        // It is really listening now, so the conversation can take the screen.
+        VStage.open(stopVoice);
+      }
+      if (window.VStage && VStage.isOpen()) {
+        if (state === "speaking") {
+          // Only an answer brings it back to the middle; a step being read
+          // out is part of the working, not the end of it.
+          if (!VOICE.busy) { VStage.state("speaking"); VStage.caption(VOICE.last || ""); }
+        } else if (state === "listening" || state === "hearing") {
+          if (!VOICE.busy) {
+            VStage.state("listening", window.Voice ? Voice.level : null);
+            VStage.caption("Listening\u2026");
+          }
+        } else if (state === "thinking" && !VOICE.busy) {
+          VStage.caption("Working out what you said\u2026");
+        }
+      }
       if (state === "listening" && !VOICE.busy) vbar(true, "Listening…", "listening");
       if (state === "hearing") vbar(true, "I can hear you\u2026", "listening");
       if (state === "thinking") vbar(true, "Working out what you said\u2026", "thinking");
@@ -950,7 +978,15 @@ function startVoice() {
             ? "Listening stopped and would not restart. Press the microphone again."
           : `Listening stopped: ${detail}`;
         vbar(true, why, "thinking");
-        if (detail === "not-allowed") stopVoice();
+        /* Every one of these ends the conversation, and a conversation
+           that has ended must not leave its screen up. */
+        if (detail === "not-allowed" || detail === "unsupported"
+            || detail === "could-not-start" || detail === "could-not-restart"
+            || detail === "left-the-page" || detail === "went-quiet") {
+          stopVoice();
+        } else if (window.VStage && VStage.isOpen()) {
+          VStage.caption(why);
+        }
       }
     },
   });
@@ -962,6 +998,7 @@ function stopVoice() {
   Voice.shutUp();
   markMic(false);
   vbar(false);
+  if (window.VStage) VStage.close();
 }
 
 /* The button is the only thing that says whether it is listening, so it has
@@ -2874,13 +2911,26 @@ function syncMode(mode) {
     : "Rules only. Instant and free.";
 }
 
+/* Nothing on screen names whoever is doing the thinking. Error text comes
+   straight back from a supplier and happily says so - "groq: model
+   openai/gpt-oss-120b is decommissioned" - so anything shown to a reader
+   goes through here first. It takes out supplier names and the
+   maker/model slugs they use, and leaves the sentence otherwise intact. */
+const SUPPLIERS = /\b(openai|anthropic|groq|together|mistral|cohere|deepseek|gemini|google|azure|bedrock|ollama|meta-llama|llama|gpt|claude|qwen)\b[-\w.\/:]*/gi;
+function plainError(text) {
+  return String(text || "")
+    .replace(SUPPLIERS, "the service")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 function handoffBanner(from, why) {
   const to = from === "instant" ? "the agent"
            : from === "mine" ? "your own data" : "instant mode";
   return `<div class="handoff">
     <span class="hio"><svg class="ic" viewBox="0 0 22 22"><use href="${
       from === "instant" ? "#i-spark" : from === "mine" ? "#i-flask" : "#i-bolt"}"/></svg></span>
-    <span><b>Trying ${esc(to)} instead.</b> ${esc(why)}</span></div>`;
+    <span><b>Trying ${esc(to)} instead.</b> ${esc(plainError(why))}</span></div>`;
 }
 
 async function ask(question, opts = {}) {
@@ -3565,8 +3615,10 @@ async function loadData() {
   // and nothing reads them out.
   document.title = "Graphene Research Agent";
 
-  $("chips").innerHTML = CHIPS.map((q, i) =>
-    `<button style="--i:${i}" data-q="${esc(q)}">${esc(q)}</button>`).join("");
+  /* The opening screen used to offer six questions to pick from. It is a
+     research tool, not a quiz: somebody who came here has a question of
+     their own, and a row of suggestions in front of the box is the app
+     telling them what to want. The box is the whole offer. */
   $("chips").addEventListener("click", (e) => { const b = e.target.closest("button");
     if (b) (MODE === "agent" ? askAgent : ask)(b.dataset.q); });
   paintAccuracy();
@@ -3633,17 +3685,9 @@ async function probeAgent() {
 /* The questions the agent has already researched. In replay mode these are
    the only ones that answer, so they are offered rather than left to guess. */
 function agentChips() {
+  // Nothing is suggested on the opening screen any more, in either mode.
   const box = $("chips");
-  if (!box) return;
-  if (MODE !== "agent" || !AGENT.saved.length) return;
-  box.innerHTML = `<div class="chipnote">${AGENT.replay
-      ? "Already researched \u2014 these replay instantly, step by step, with no model needed"
-      : "Researched before \u2014 these replay instantly and identically"}</div>`
-    + AGENT.saved.slice(0, 6).map((s, i) =>
-      `<button style="--i:${i}" data-q="${esc(s.question)}" class="agentchip">
-        <svg class="ic" viewBox="0 0 22 22"><use href="#i-spark"/></svg>
-        ${esc(s.question)}</button>`).join("");
-  box.hidden = false;
+  if (box) { box.innerHTML = ""; box.hidden = true; }
 }
 
 /* ── how much of this is right ──────────────────────────────
@@ -3716,8 +3760,8 @@ function setMode(mode) {
     : "Rules only. Instant and free.";
   if (mode === "agent") agentChips();
   else if ($("chips")) {
-    $("chips").innerHTML = CHIPS.map((q, i) =>
-      `<button style="--i:${i}" data-q="${esc(q)}">${esc(q)}</button>`).join("");
+    $("chips").innerHTML = "";
+    $("chips").hidden = true;
   }
 }
 document.addEventListener("click", (e) => {
@@ -3823,7 +3867,7 @@ async function askAgent(question, opts = {}) {
       ? handoffBanner(opts.from, opts.why || "")
       : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
     + `<div class="research" aria-hidden="true"></div>
-    <details class="steps" open><summary><span class="sdot live" data-hexspin></span>
+    <details class="steps" hidden><summary><span class="sdot live"></span>
       <span class="slabel">Thinking</span>
       <svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></summary>
       <div class="body"></div></details>
@@ -3917,8 +3961,13 @@ async function askAgent(question, opts = {}) {
           await sleep(PACE[ev.type] || 320);
         }
 
-        if (ev.type === "start") label.textContent = paced
-          ? `Replaying \u00b7 ${ev.model}` : `Working \u00b7 ${ev.model}`;
+        /* What is doing the thinking is not the reader's business and not
+           the client's either. It used to print the supplier's own name for
+           the model here - "Working - openai/gpt-oss-120b" - which tells
+           somebody being shown this product exactly which shelf it came off
+           and nothing they can use. The step labels say what is being done,
+           which is the part that matters. */
+        if (ev.type === "start") label.textContent = paced ? "Replaying" : "Working";
         else if (ev.type === "thinking") {
           const t = document.createElement("div");
           t.className = "think"; t.textContent = ev.text.slice(0, 260) + "…";
@@ -3926,7 +3975,14 @@ async function askAgent(question, opts = {}) {
         }
         else if (ev.type === "tool_call") {
           step("Calling", ev.name, "");
-          anim.step(SAYS[ev.name] || "Working");
+          const saying = SAYS[ev.name] || "Working";
+          anim.step(saying);
+          if (window.VStage && VStage.isOpen()) VStage.step(saying);
+          /* Read aloud while the agent works, so a conversation is not six
+             seconds of nothing. It goes through the same one channel the
+             answer uses, so the answer cuts it off rather than talking
+             over it. */
+          if (VOICE.on && window.Voice && Voice.narrate) Voice.narrate(saying);
           if (waiting) waiting.step();
           calls += 1;
         }
@@ -3937,6 +3993,8 @@ async function askAgent(question, opts = {}) {
         else if (ev.type === "correcting") {
           step("Checking its own citations", "rewriting", "failed first pass");
           anim.step("Checking its own citations");
+          if (window.VStage && VStage.isOpen()) VStage.step("Checking its own citations");
+          if (VOICE.on && window.Voice && Voice.narrate) Voice.narrate("Checking its sources");
           if (waiting) waiting.step();
         }
         else if (ev.type === "answer") {
@@ -4017,7 +4075,7 @@ async function askAgent(question, opts = {}) {
     failed = String(err.message || err);
     if (opts.from) {
       out.innerHTML = `<div class="refusal"><h3>The agent could not be reached</h3>
-        <p>${esc(failed)}</p></div>`;
+        <p>${esc(plainError(failed))}</p></div>`;
     }
   } finally {
     // However this turn ended, it is over and it must not still be ticking.

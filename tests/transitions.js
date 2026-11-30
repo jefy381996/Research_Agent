@@ -152,7 +152,10 @@ const STATE = () => {
     mark && mark.marks === 1, JSON.stringify(mark));
   check("and it is somewhere else once you have chosen",
     mark && mark.a !== mark.b && mark.on, JSON.stringify(mark));
-  check("it gets there by moving", mark && /transform/.test(mark.moves), mark && mark.moves);
+  /* Changing tab is not an event worth animating - the page arriving is.
+     The mark is simply where the chosen section is. */
+  check("it gets there without a transition of its own",
+    mark && mark.moves === "none", mark && mark.moves);
 
   /* ── it costs nothing ──────────────────────────────────────────────── */
   const props = await page.evaluate(() => {

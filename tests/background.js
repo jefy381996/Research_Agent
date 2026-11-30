@@ -180,11 +180,16 @@ const COUNT_PAINTS = () => {
     }
     return out;
   });
+  /* The sheets are a texture, not an event. They were given a slow drift
+     and a breath, and both were taken out again: with writing over the top
+     of it, anything moving back there is something competing with the
+     thing being read. What is left is painted twice and then still. */
   const names = Object.keys(props);
-  check("the background has keyframes of its own", names.length >= 3, JSON.stringify(names));
-  check("and every one of them only moves or fades",
-    names.every((n) => props[n].every((p) => p === "transform" || p === "opacity")),
-    JSON.stringify(props));
+  check("nothing in the background runs on a loop any more",
+    names.length === 0, JSON.stringify(names));
+  check("and nothing on screen is animating it either",
+    await page.evaluate(() => [...document.querySelectorAll("#lattice, #lattice *")]
+      .every((e) => getComputedStyle(e).animationName === "none")));
 
   /* ── it stands down when it cannot be seen ─────────────────────────── */
   const hidden = await page.evaluate(() => {
