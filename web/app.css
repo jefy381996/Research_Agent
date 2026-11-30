@@ -592,6 +592,15 @@ table.g td.num{text-align:right;font-family:var(--mono);font-size:12.5px}
 .cbody{font-size:16px;line-height:1.72;max-width:72ch;margin-bottom:8px}
 .cattr{font-size:12px;color:var(--ink-3);margin:16px 0 32px;padding:12px 16px;
   background:var(--surf-2);border-radius:var(--r-s);max-width:72ch}
+/* Every block of an answer is a card with a border and a shadow of its own,
+   and two of those meeting edge to edge read as one box overlapping another
+   rather than as two boxes. They used to be spaced by whatever margin each
+   block happened to carry, and the definition card and the card after it
+   carried none - so they touched, with nothing between them but two borders
+   sitting on the same line. The answer spaces them itself now, and no block
+   has to remember to. */
+.out{display:flex;flex-direction:column;gap:24px}
+.out > .csec{margin-bottom:0}
 .csec{margin-bottom:32px}
 .csec h3{font:600 12px var(--sans);color:var(--ink-3);letter-spacing:.04em;
   margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
@@ -627,9 +636,19 @@ table.g td.num{text-align:right;font-family:var(--mono);font-size:12.5px}
 .defcard p{font-size:15.5px;line-height:1.68;margin:0 0 12px;max-width:72ch}
 .defcard .src2{font-size:12px;color:var(--ink-3)}
 
+/* Between the drawer and the full sidebar the rail is 68px, which is room
+   for an icon and nothing else. The section names are a bare text node
+   inside the button, so there is no element to hide - and left alone they
+   ran out of the rail and were cut off mid-word against the edge of the
+   page: Measurements read "Measurer", Properties read "Propert". Setting
+   the text to no size at all collapses it while leaving it in the page for
+   anything that reads the page aloud, and an SVG icon does not care what
+   the font size is. */
 @media(max-width:1000px){.side{flex:0 0 68px;width:68px;padding:16px 8px}
   .sname,.snote,.btn.wide span:not(.kbd){display:none}
-  .sitem{justify-content:center;padding:12px 0}.btn.wide{justify-content:center}
+  .sitem{justify-content:center;padding:12px 0;font-size:0;gap:0}
+  .sitem .ic{flex:0 0 auto}
+  .btn.wide{justify-content:center}
   .sbrand{justify-content:center;padding:4px 0 16px}}
 /* ─────────────────── on a phone ───────────────────────
    Eight sections will not fit across the bottom of a phone, and the attempt
