@@ -364,6 +364,15 @@
 
   function setState(s, detail) {
     clearTimeout(thinkingTimer);
+    /* The clock that ends a conversation nobody is having only runs while
+       it is actually somebody's turn to speak. It used to run from the
+       moment the last word was heard, through the whole of the agent's
+       search - so a question that took ninety seconds to answer ended the
+       conversation at the moment the answer arrived, closed the screen,
+       and said nothing. The person had not gone quiet: they were waiting,
+       which is the opposite. */
+    if (s === "listening") heardSomething();
+    else clearTimeout(idleTimer);
     if (s === "thinking") {
       thinkingTimer = setTimeout(() => {
         if (state !== "thinking" || !want) return;
@@ -971,6 +980,9 @@
     wantsToListen: () => want,
     canInterrupt: () => bargeIn,
     narrate,
+    /* Something slow is still happening, so do not give up on the person
+       who is waiting for it. */
+    keepAlive: () => { if (want) clearTimeout(idleTimer); },
     /* Whether what is being said right now is a progress line rather than
        an answer. The two sound the same to the engine and are completely
        different to the person watching. */

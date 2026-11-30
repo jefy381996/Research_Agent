@@ -210,10 +210,58 @@ const isDefinitional = (q) => DEFINITIONAL.some((re) => re.test(q.toLowerCase())
 
 const STRIP = /^(?:what|whats|what's|who|define|explain|tell me about|the|a|an|is|are|does|do|meaning of|overview of|introduction to)\s+/i;
 
+/* What a researcher actually types, or says.
+
+   Nobody asks "what is chemical vapour deposition"; they ask what CVD is.
+   The entries are stored under their full names, so the abbreviation
+   matched nothing and the library said it had never heard of it - which
+   is wrong, and is the worst possible thing for it to be wrong about,
+   because an abbreviation is what somebody uses when they already know
+   the field well enough to be testing you.
+
+   Expanded before matching rather than stored as aliases, so one list
+   covers typed questions, spoken ones, and anything added later. */
+const SHORT_FOR = [
+  /* "GO" on its own is left alone: it is graphene oxide to a chemist and
+     a verb to everybody else, and "where did the capacity go" is not a
+     question about an oxide. */
+  [/\brgo\b/g, "reduced graphene oxide"],
+  [/\bcvd\b/g, "chemical vapor deposition"],
+  [/\bpvd\b/g, "physical vapor deposition"],
+  [/\bcnts?\b/g, "carbon nanotube"],
+  [/\bswcnts?\b/g, "single walled carbon nanotube"],
+  [/\bmwcnts?\b/g, "multi walled carbon nanotube"],
+  [/\bgnps?\b/g, "graphene nanoplatelet"],
+  [/\bflg\b/g, "few layer graphene"],
+  [/\btblg\b/g, "twisted bilayer graphene"],
+  [/\bh-?bn\b/g, "hexagonal boron nitride"],
+  [/\btmds?\b/g, "transition metal dichalcogenide"],
+  [/\bqds?\b/g, "quantum dot"],
+  [/\bsei\b/g, "solid electrolyte interphase"],
+  [/\bxrd\b/g, "x-ray diffraction"],
+  [/\bxps\b/g, "x-ray photoelectron spectroscopy"],
+  [/\bsem\b/g, "scanning electron microscopy"],
+  [/\btem\b/g, "transmission electron microscopy"],
+  [/\bafm\b/g, "atomic force microscopy"],
+  [/\bftir\b/g, "infrared spectroscopy"],
+  [/\bdft\b/g, "density functional theory"],
+  [/\bli-?ion\b/g, "lithium ion"],
+  [/\bna-?ion\b/g, "sodium ion"],
+  [/\bedlc\b/g, "electric double layer capacitor"],
+  [/\bpdms\b/g, "polydimethylsiloxane"],
+  [/\bpani\b/g, "polyaniline"],
+];
+
+function spellOut(text) {
+  let t = String(text || "");
+  for (const [re, full] of SHORT_FOR) t = t.replace(re, full);
+  return t;
+}
+
 function conceptQuery(q) {
   let t = String(q).toLowerCase().replace(/[?.!]+\s*$/, "").trim();
   for (let i = 0; i < 4; i++) t = t.replace(STRIP, "").trim();
-  return t;
+  return spellOut(t);
 }
 
 /* Whole-word containment. Plain substring matching made "melting point of
@@ -560,7 +608,7 @@ async function askMine(question, why) {
     if (row) { if (row.property_key) openProp(row); else openRow(row); }
   });
 
-  busy = false; $("send").disabled = false;
+  busy = false; $("send").disabled = false; working(false);
   voiceAfterAnswer(s
     ? `In your own data, the median ${s.label.toLowerCase()} is ${sig(s.median)} ${s.unit}, from ${s.n} measurement${s.n === 1 ? "" : "s"} you added.`
     : `I found ${n} matching measurement${n === 1 ? "" : "s"} in your own data.`);
@@ -799,49 +847,22 @@ function voiceSay(text, then) {
 /* Say the answer. Going back to listening afterwards is the engine's job,
    not this one's: the ears must not reopen until the speaking has actually
    stopped, and only the engine knows when that is. */
-/* Saying where it has got to, out loud, while it works.
-
-   Reading the label off each step was the obvious thing and it sounded
-   like a machine reading labels: "Querying the library directly."
-   "Fetching new work from OpenAlex." "Checking its own citations." Nobody
-   talks like that, and six of them in a row is worse than silence.
-
-   So it says something a person would say, it says it in its own words
-   rather than the interface's, it never says the same thing twice running,
-   and it only opens its mouth every few seconds - the point is to show
-   somebody they have not been forgotten, not to narrate a log. */
-const ALOUD = {
-  first: ["Let me look that up.", "One moment, I'm looking.",
-          "Right - let me find that."],
-  search: ["Going through the measurements now.",
-           "Still looking through the papers.",
-           "Reading what the library has on this."],
-  live: ["Checking for newer work on this.",
-         "Looking for anything published since."],
-  calc: ["Working the numbers.", "Just doing the arithmetic."],
-  verify: ["Checking the sources line up.", "Making sure these numbers hold up."],
-  slow: ["Still going.", "Nearly there.", "Bear with me."],
-};
-const ALOUD_FOR = {
-  live_search: "live", search_literature: "live",
-  calculate: "calc", convert_units: "calc", run_analysis: "calc",
-  verify: "verify",
-};
-let saidAt = 0, saidLast = "";
-const SAY_EVERY = 4200;
-
-function sayWhereItIsUpTo(what) {
-  if (!VOICE.on || !window.Voice || !Voice.narrate) return;
-  const now = Date.now();
-  const first = !saidAt;
-  if (!first && now - saidAt < SAY_EVERY) return;
-  const bucket = first ? "first" : (ALOUD_FOR[what] || "search");
-  const lines = ALOUD[bucket] || ALOUD.slow;
-  const choices = lines.filter((l) => l !== saidLast);
-  const line = choices[Math.floor(Math.random() * choices.length)] || lines[0];
-  saidAt = now;
-  saidLast = line;
-  Voice.narrate(line);
+/* Nothing is read out while the agent works. Six progress lines in a row
+   is a machine reading a log, and the useful half of it - "something is
+   still happening" - is carried better by a sound than by words: the
+   waiting tap says it without interrupting, without taking the channel
+   the answer needs, and without anybody having to listen to it. */
+/* Whether anything is being worked out, for the one structure on the
+   opening screen that says so. It comes forward and settles back; it is
+   not swapped for a different picture. */
+function working(on) {
+  document.documentElement.classList.toggle("working", !!on);
+  const hero = document.getElementById("hero");
+  // The headline makes way once there is a thread to read, but not before
+  // the structure has had a moment to come forward.
+  if (hero && on) setTimeout(() => {
+    if (document.getElementById("thread").children.length) hero.hidden = true;
+  }, 420);
 }
 
 function voiceAfterAnswer(sentence) {
@@ -949,7 +970,6 @@ function heard(transcript) {
 
 function runHeard(question) {
   VOICE.busy = true;
-  saidAt = 0; saidLast = "";
   VOICE.lastQuestion = question;
   const engine = MODE === "agent" ? askAgent : ask;
   Promise.resolve(engine(question)).finally(() => {
@@ -971,6 +991,7 @@ function startVoice() {
   }
   VOICE.on = true;
   markMic(true);
+  working(true);
   vbar(true, "Listening…", "listening");
   /* The stage is not opened here. It opens when the engine says it is
      actually listening, because a microphone that never arrives - no
@@ -1053,6 +1074,7 @@ function stopVoice() {
   Voice.shutUp();
   markMic(false);
   vbar(false);
+  working(false);
   if (window.VStage) VStage.close();
 }
 
@@ -2949,7 +2971,8 @@ async function ask(question, opts = {}) {
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true;
   $("send").disabled = true;
-  $("hero").hidden = true; $("chips").hidden = true;
+  $("chips").hidden = true;
+  working(true);
 
   const turn = document.createElement("div");
   turn.className = "turn" + (opts.from ? " continued" : "");
@@ -2981,7 +3004,9 @@ async function ask(question, opts = {}) {
      belongs with the answer, folded, not in front of somebody waiting. */
   const steps = traceFor(a);
   const stage = window.ResearchAnim
-    ? ResearchAnim.create(turn.querySelector(".research"), { first: steps[0] ? steps[0][0] : null })
+    ? ResearchAnim.create(turn.querySelector(".research"), {
+        first: steps[0] ? steps[0][0] : null,
+        onSay: (line) => { if (window.VStage && VStage.isOpen()) VStage.step(line); } })
     : null;
   const list = turn.querySelector(".tl");
   for (let i = 0; i < steps.length; i++) {
@@ -3027,7 +3052,7 @@ async function ask(question, opts = {}) {
     const row = myRows().find((r) => r.id === id) || myProps().find((r) => r.id === id);
     if (row) { if (row.property_key) openProp(row); else openRow(row); }
   });
-  busy = false; $("send").disabled = false;
+  busy = false; $("send").disabled = false; working(false);
 
   // The library came up short. Try the researcher's own data next, and only
   // then the agent: it is the one step that costs nothing and is most likely
@@ -3036,7 +3061,10 @@ async function ask(question, opts = {}) {
     const why = escalationReason(a);
     if (await askMine(question, why)) { $("ask").focus(); return; }
     if (agentCanTry(question)) {
-      syncMode("agent");
+      /* Out loud, the mode toggle is not something anybody can see, and
+         flipping it sends the next thing they say to the other engine
+         too. Escalating answers this question; it does not move house. */
+      if (!VOICE.on) syncMode("agent");
       return askAgent(question, { from: "instant", why });
     }
     // Nothing better was found, so the first answer stands after all.
@@ -3656,6 +3684,13 @@ async function loadData() {
   // Built now rather than when a conversation starts, so the bar is whole
   // the instant it appears instead of filling in on its first frame.
   membrane();
+  /* The structure on the opening screen. One of them, always there, which
+     is why it can come forward when a question is asked instead of
+     something else appearing somewhere else. */
+  const orbHost = $("heroorb");
+  if (orbHost && window.HexSpin && !orbHost.childElementCount) {
+    orbHost.appendChild(HexSpin.make({ className: "live" }));
+  }
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();
@@ -3879,7 +3914,8 @@ async function askAgent(question, opts = {}) {
   if (busy || !question.trim()) return;
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
-  $("hero").hidden = true; $("chips").hidden = true;
+  $("chips").hidden = true;
+  working(true);
   let failed = null;              // set when the run ends without an answer
 
   const turn = document.createElement("div");
@@ -3913,7 +3949,8 @@ async function askAgent(question, opts = {}) {
   const PACE = { start: 90, thinking: 260, tool_call: 190, tool_result: 150,
                  correcting: 300, answer: 200 };
   const anim = window.ResearchAnim
-    ? ResearchAnim.create(turn.querySelector(".research"), {})
+    ? ResearchAnim.create(turn.querySelector(".research"), {
+        onSay: (line) => { if (window.VStage && VStage.isOpen()) VStage.step(line); } })
     : { step() {}, done() {}, stop() {} };
   anim.live = true;      // true while the steps are on screen and growing
   /* The agent takes seconds, and in a voice conversation that is a silence
@@ -4004,7 +4041,7 @@ async function askAgent(question, opts = {}) {
           const saying = SAYS[ev.name] || "Working";
           anim.step(saying);
           if (window.VStage && VStage.isOpen()) VStage.step(saying);
-          sayWhereItIsUpTo(ev.name);
+          if (window.Voice && Voice.keepAlive) Voice.keepAlive();
           if (waiting) waiting.step();
           calls += 1;
         }
@@ -4016,7 +4053,7 @@ async function askAgent(question, opts = {}) {
           step("Checking its own citations", "rewriting", "failed first pass");
           anim.step("Checking its own citations");
           if (window.VStage && VStage.isOpen()) VStage.step("Checking its own citations");
-          sayWhereItIsUpTo("verify");
+          if (window.Voice && Voice.keepAlive) Voice.keepAlive();
           if (waiting) waiting.step();
         }
         else if (ev.type === "answer") {
@@ -4102,7 +4139,7 @@ async function askAgent(question, opts = {}) {
   } finally {
     // However this turn ended, it is over and it must not still be ticking.
     hush();
-    busy = false; $("send").disabled = false;
+    busy = false; $("send").disabled = false; working(false); working(false);
     if (failed && !opts.from) {
       // The agent could not answer. Instant always can, and costs nothing.
       // Keep the agent's turn if it got far enough to show real working -

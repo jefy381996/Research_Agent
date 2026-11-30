@@ -1329,8 +1329,12 @@ body{background:
 .rorb .hexspin{width:100%;height:100%}
 .rorb .hexspin polygon{stroke-width:1.7}
 .research.is-done .rorb{display:none}
+/* One line that keeps changing, not a list that keeps growing. The line
+   before the current one is on its way out: it rises and fades while the
+   new one comes up from below, so the eye follows a single place. */
 .rsteps{position:relative;list-style:none;margin:0;padding:0;
-  width:min(560px,100%);display:grid;gap:4px;justify-items:center}
+  width:min(560px,100%);height:26px;display:grid;justify-items:center}
+.rsteps > .rstep{grid-area:1 / 1}
 /* the track the line runs along */
 .rsteps::before{content:none}
 /* the line itself */
@@ -1338,17 +1342,22 @@ body{background:
 .rrail{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;
   transform-origin:top center;transform:scaleY(var(--p,0));
   transition:transform var(--t-slow) var(--e-out)}
-.rstep{position:relative;padding:4px 0;font:450 15px var(--sans);
-  color:var(--ink-3);line-height:1.5;
+.rstep{position:relative;padding:0;font:450 15px var(--sans);
+  color:var(--ink-3);line-height:1.6;white-space:nowrap;
   animation:step-in var(--t) var(--e-out) both;
   animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
 .rstep::before{content:none}
-.rstep.is-done{color:var(--ink-3);opacity:.7}
+
 .rstep.is-now{color:var(--ink);font-weight:500}
 /* The step being worked on swaps its marker for the turning structure,
    in the same place and at the same size. No box, no panel: an icon
    beside a line of text. */
-.rstep.is-now{color:var(--acc)}
+.rstep.is-now{color:var(--acc);animation:step-up var(--t-slow) var(--e-out) both}
+/* Anything that is not the line being said now has already left. */
+.rstep.is-done{animation:step-away var(--t-slow) var(--e-out) both;
+  pointer-events:none}
+@keyframes step-up{from{opacity:0;transform:translateY(10px)}}
+@keyframes step-away{to{opacity:0;transform:translateY(-10px)}}
 @media(max-width:780px){
   .research{margin:2px 0 16px}
   .rsteps{font-size:13px}
@@ -1644,6 +1653,21 @@ html.booting .hero .badge i{transform-origin:left center;
 .vdot{flex:0 0 auto;width:9px;height:9px;background:var(--acc);
   clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 12px var(--acc-glow);animation:beat 1.1s var(--e-io) infinite}
+
+/* ---- the structure on the opening screen -----------------------------
+   It sits under the headline doing almost nothing, which is the point: it
+   is the one thing on the page that is alive, so when a question is asked
+   it is already there to answer. It comes forward - larger, brighter,
+   turning in earnest - and settles back when the work is done, rather than
+   a different thing appearing somewhere else. */
+.heroorb{width:64px;height:64px;margin:28px auto 24px;
+  transform:scale(.72);opacity:.55;
+  transition:transform var(--t-reg) var(--e-out),opacity var(--t-reg) var(--e-out)}
+.heroorb .hexspin{width:100%;height:100%}
+.heroorb .hexspin polygon{stroke-width:1.7}
+html.working .heroorb{transform:scale(1.12);opacity:1}
+@media(max-width:640px){.heroorb{width:52px;height:52px;margin:20px auto 16px}}
+@media(prefers-reduced-motion:reduce){.heroorb{transition:none}}
 
 /* ---- a voice conversation takes the screen ---------------------------
    Talking to a screen and watching a thin bar at the bottom of it is the

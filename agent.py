@@ -19,7 +19,16 @@ import llm
 
 import os
 
-MAX_ROUNDS = int(os.environ.get("AGENT_MAX_ROUNDS", "8"))
+# Eight rounds is eight full conversations with the model, and almost
+# nothing needs more than three tool calls to answer. Each round also
+# re-reads everything said so far, so the last rounds are the slowest and
+# the least likely to be used.
+MAX_ROUNDS = int(os.environ.get("AGENT_MAX_ROUNDS", "5"))
+# And a wall clock over the whole thing. Rounds, retries and rate-limit
+# waits multiply, and without a ceiling somebody waiting has no idea
+# whether it is thinking or stuck. When this runs out it answers with
+# what it has rather than with nothing.
+TIME_BUDGET = float(os.environ.get("AGENT_TIME_BUDGET", "70"))
 # Roughly four characters to a token. Groq's free tier allows 8,000 tokens a
 # MINUTE across everything, so the default here is deliberately small; raise
 # it with AGENT_CONTEXT_CHARS once the provider's limits allow.
@@ -237,6 +246,11 @@ def run(question: str, history: list[dict] | None = None,
                 "model": llm.model_name()})
 
     for round_no in range(1, max_rounds + 1):
+        if time.time() - started > TIME_BUDGET:
+            yield emit({"type": "error", "code": "out_of_time",
+                        "message": (f"The agent ran for {TIME_BUDGET:.0f} seconds "
+                                    "without reaching an answer.")})
+            return
         _trim(messages)
         try:
             reply = llm.chat(messages, tools=tools)
