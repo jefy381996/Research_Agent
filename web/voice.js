@@ -326,6 +326,20 @@
   let rec = null;
   let onState = null, onPartial = null, onHeard = null;
   let utter = null, audioOut = null;
+  /* Which utterance is the current one. Every path that starts speaking
+     takes a number, and every callback that comes back late checks whether
+     it is still the one - because the two bugs here are the same bug.
+     speak() used to wait for the microphone before it started talking, and
+     the wait is a promise: ask two questions quickly and both callbacks
+     come back, both start an audio element, and both play. That is the two
+     people talking at once. The same wait is also dead time on every single
+     answer, because opening a device the page has not got yet can take a
+     permission prompt. */
+  let speechGen = 0;
+  /* A step read out while the agent works is not an answer: when it ends,
+     the ears must not reopen, because the next thing to happen is the next
+     step and not the person talking. */
+  let narrating = false;
   let hosted = null;             // {listen, speak}, or null for neither
   let askedServer = false;       // null above means "neither", not "not asked"
 
@@ -701,6 +715,11 @@
   function finishedSpeaking(done) {
     stopWatching();
     utter = null; audioOut = null;
+    if (narrating) {
+      narrating = false;
+      if (done) { try { done(); } catch (e) {} }
+      return;
+    }
     if (want) {
       if (beginListening()) setState("listening");
       else setState("listening");
@@ -710,7 +729,8 @@
     if (done) { try { done(); } catch (e) {} }
   }
 
-  function speakWithSynth(said, done) {
+  function speakWithSynth(said, done, gen) {
+    if (gen !== undefined && gen !== speechGen) return;
     const synth = getSynth();
     if (!synth) { finishedSpeaking(done); return; }
     try { synth.cancel(); } catch (e) {}
@@ -722,7 +742,10 @@
     u.onerror = () => { if (utter === u) finishedSpeaking(done); };
     utter = u;
     // Some builds drop an utterance queued in the same tick as a cancel.
-    setTimeout(() => { try { synth.speak(u); } catch (e) { finishedSpeaking(done); } }, 0);
+    setTimeout(() => {
+      if (gen !== undefined && gen !== speechGen) return;
+      try { synth.speak(u); } catch (e) { finishedSpeaking(done); }
+    }, 0);
   }
 
   /* Played as it arrives, not after it has all arrived.
@@ -747,7 +770,8 @@
      it is simply someone talking at a normal pace. */
   const READ_RATE = 1.18;
 
-  function speakHosted(said, done) {
+  function speakHosted(said, done, gen) {
+    if (gen !== undefined && gen !== speechGen) return;
     const a = new Audio();
     audioOut = a;
     let ended = false;
@@ -785,11 +809,15 @@
     a.onended = over;
     a.onerror = () => {
       if (audioOut !== a || ended) return;
-      // The service could not read it; the browser still can.
+      // The service could not read it; the browser still can - but only if
+      // the service never actually said anything. Falling back after a
+      // stream that has already played is the other way two voices end up
+      // talking over each other.
       ended = true;
       clearInterval(watch);
       audioOut = null;
-      speakWithSynth(said, done);
+      if (a.currentTime > 0.05) { finishedSpeaking(done); return; }
+      speakWithSynth(said, done, gen);
     };
 
     a.src = "/api/voice/speak?text=" + encodeURIComponent(said);
@@ -800,32 +828,51 @@
         ended = true;
         clearInterval(watch);
         audioOut = null;
-        speakWithSynth(said, done);
+        speakWithSynth(said, done, gen);
       });
     }
   }
   function speak(text, done) {
     const said = sayable(text);
     if (!said) { finishedSpeaking(done); return false; }
+    /* Whatever was talking, stop it. Two answers arriving close together
+       is the normal case in a conversation, not an edge one. */
+    shutUp();
     endListening();                  // belt and braces: never speak with ears open
     setState("speaking");
-    const useHosted = !!(hosted && hosted.speak);
-    // The microphone is opened before the first word so interrupting works
-    // from the first answer, not the second.
-    openMic().then(() => {
-      if (useHosted) speakHosted(said, done);
-      else speakWithSynth(said, done);
-    });
+    const gen = ++speechGen;
+    /* The microphone is opened alongside the first word rather than before
+       it. Interrupting needs it, and nothing else does, so the answer has
+       no reason to wait for the device. */
+    openMic().catch(() => {});
+    if (hosted && hosted.speak) speakHosted(said, done, gen);
+    else speakWithSynth(said, done, gen);
     return true;
+  }
+
+  /* Read a step aloud while the agent is working. It goes through the one
+     channel everything else goes through, so an answer arriving cuts it off
+     rather than talking over it - which is the whole point. */
+  function narrate(text) {
+    if (!want) return false;
+    const said = sayable(text);
+    if (!said) return false;
+    narrating = true;
+    const ok = speak(said, null);
+    if (!ok) narrating = false;
+    return ok;
   }
 
   function shutUp() {
     stopWatching();
+    narrating = false;
+    /* Anything still on its way back from a promise is now stale. */
+    speechGen += 1;
     const synth = getSynth();
     if (synth) { try { synth.cancel(); } catch (e) {} }
     if (audioOut) {
       const a = audioOut; audioOut = null;
-      try { a.pause(); a.src = ""; } catch (e) {}
+      try { a.pause(); a.removeAttribute("src"); a.load(); } catch (e) {}
     }
     utter = null;
   }
@@ -923,6 +970,7 @@
     isSpeaking: () => state === "speaking",
     wantsToListen: () => want,
     canInterrupt: () => bargeIn,
+    narrate,
     /* The loudness of the room, as the engine already computes it for
        deciding whether anybody is talking. Exposed so the membrane in the
        voice bar can be driven by the actual microphone rather than by a

@@ -24,7 +24,7 @@
      than judged by eye. */
   --bg:#131210; --bg-2:#171613;
   --surf:#1B1F21; --surf-2:#232829; --surf-3:#2C3235;
-  --ink:#E9ECEC; --ink-2:#9BA3A6; --ink-3:#6E7679;
+  --ink:#F4F7F7; --ink-2:#B4BCBF; --ink-3:#8A9295;
   --line:#252A2C; --line-2:#343B3E;
   /* molybdenite: links, active state, focus */
   --acc:#8EBBDC; --acc-hi:#A9CDE8; --acc-ink:#0D1113;
@@ -771,7 +771,8 @@ table.g td a{display:inline-flex;align-items:center;min-height:var(--row);
 .snav-mark{position:absolute;left:0;top:0;width:3px;height:18px;
   border-radius:0 3px 3px 0;background:var(--acc);opacity:0;
   transform:translateY(var(--y,0px));
-  transition:transform var(--t-page) var(--e-out),opacity var(--t) var(--e-out)}
+  /* A tab change is not an event. The page arriving is. */
+  transition:none}
 .snav-mark.on{opacity:1}
 .snav.has-mark .sitem[aria-selected="true"]::before{display:none}
 
@@ -1092,8 +1093,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
 /* The beat swells and fades rather than sitting there at full strength:
    one opacity on a layer the compositor already has, and the quietest
    motion available. */
-.lat-over{animation:lat-breathe 26s var(--e-io) infinite alternate}
-@keyframes lat-breathe{from{opacity:.42}to{opacity:1}}
+/* The sheets are a texture, not an event. Nothing here moves. */
 /* Opaque: the bottom sheet is the page's background, not a veil over it,
    so the compositor never blends it against anything. The top sheet must
    NOT be - it is the one you are meant to see through. */
@@ -1102,42 +1102,20 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);
 .lat-reg{transition:transform var(--t-reg) var(--e-io)}
 /* Two slides along the top sheet's own two lattice vectors. The periods
    share no common multiple inside an hour, so the beat never repeats. */
-.lat-d1{animation:lat-drift-1 71s linear infinite}
-.lat-d2{animation:lat-drift-2 113s linear infinite}
-@keyframes lat-drift-1{
-  from{transform:translate3d(0,0,0)}
-  to  {transform:translate3d(var(--v1x),var(--v1y),0)}}
-@keyframes lat-drift-2{
-  from{transform:translate3d(0,0,0)}
-  to  {transform:translate3d(calc(var(--v2x) * -1),calc(var(--v2y) * -1),0)}}
 
 .lat-flakes{position:absolute;inset:0}
 .lat-flake{position:absolute;width:var(--s);height:var(--s);
   margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
-  opacity:var(--o);will-change:transform;
-  animation:lat-float var(--dur) cubic-bezier(.45,0,.55,1) infinite alternate;
-  animation-delay:var(--delay)}
-.lat-flake-spin{position:absolute;inset:0;will-change:transform;
-  animation:lat-spin var(--spin) linear infinite;
-  animation-direction:var(--dir)}
+  opacity:var(--o)}
+.lat-flake-spin{position:absolute;inset:0}
 .lat-flake svg{width:100%;height:100%;display:block;overflow:visible}
 .lat-flake polygon{fill:none;stroke:var(--lattice-flake);stroke-width:1.4;
   vector-effect:non-scaling-stroke}
-@keyframes lat-float{
-  from{transform:translate3d(-9%,7%,0)}
-  to  {transform:translate3d(10%,-8%,0)}}
-@keyframes lat-spin{
-  from{transform:rotate(0deg)}
-  to  {transform:rotate(60deg)}}
 
 /* Behind an opaque panel nothing of this can be seen, and a compositor
    still sliding six layers there is spending a phone's battery on a
    picture of nobody is looking at. */
-#lattice.lat-still .lat-d1,#lattice.lat-still .lat-d2,
-#lattice.lat-still .lat-over,#lattice.lat-still .lat-flake,
-#lattice.lat-still .lat-flake-spin{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){
-  .lat-d1,.lat-d2,.lat-over,.lat-flake,.lat-flake-spin{animation:none}
   .lat-reg{transition:none}}
 .shell{position:relative;z-index:1}
 /* The sheet belongs behind the opening screen, where it is the subject. On a
@@ -1380,39 +1358,41 @@ body{background:
    one as it is reached. The person waiting learns what is being done and
    how far it has got. Nothing here runs a loop; the line moves because one
    custom property changed and CSS transitioned a transform. */
-.research{position:relative;margin:6px 0 24px;display:flex;
-  flex-direction:column;align-items:flex-start;gap:12px;
+/* Searching for an answer is one structure turning, with what is being
+   done listed underneath it. It used to be a list with a rail down the
+   side and a panel of tool names below that - "Calling sql_query, 412
+   rows" - which is the inside of the machine rather than the work. */
+.research{position:relative;margin:16px 0 28px;display:flex;
+  flex-direction:column;align-items:center;gap:16px;text-align:center;
   animation:fade-in var(--t-slow) var(--e-out) both;
   transition:opacity var(--t-slow) var(--e-out),height var(--t-slow) var(--e-out),
              margin var(--t-slow) var(--e-out)}
 .research.settled{opacity:0;height:0;margin:0;overflow:hidden}
 
-.rsteps{position:relative;list-style:none;margin:0;padding:2px 0 2px 28px;
-  width:min(560px,100%);display:grid}
+.rorb{width:72px;height:72px;flex:0 0 auto}
+.rorb .hexspin{width:100%;height:100%}
+.rorb .hexspin polygon{stroke-width:1.7}
+.research.is-done .rorb{display:none}
+.rsteps{position:relative;list-style:none;margin:0;padding:0;
+  width:min(560px,100%);display:grid;gap:4px;justify-items:center}
 /* the track the line runs along */
-.rsteps::before{content:"";position:absolute;left:5px;top:16px;bottom:16px;
-  width:1px;background:var(--line-2)}
+.rsteps::before{content:none}
 /* the line itself */
-.rrail{position:absolute;left:5px;top:16px;bottom:16px;width:1px;
-  background:var(--acc);transform-origin:top center;
-  transform:scaleY(var(--p,0));
+/* Kept, and kept measurable, but nothing draws it any more. */
+.rrail{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;
+  transform-origin:top center;transform:scaleY(var(--p,0));
   transition:transform var(--t-slow) var(--e-out)}
-.rstep{position:relative;padding:8px 0;font:450 14px var(--sans);
-  color:var(--ink-3);line-height:1.45;
+.rstep{position:relative;padding:4px 0;font:450 15px var(--sans);
+  color:var(--ink-3);line-height:1.5;
   animation:step-in var(--t) var(--e-out) both;
   animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
-.rstep::before{content:"";position:absolute;left:-25px;top:50%;
-  width:7px;height:7px;margin-top:-4px;border-radius:50%;
-  background:var(--surf);border:1px solid var(--line-2)}
-.rstep.is-done{color:var(--ink-2)}
-.rstep.is-done::before{background:var(--acc);border-color:var(--acc)}
+.rstep::before{content:none}
+.rstep.is-done{color:var(--ink-3);opacity:.7}
 .rstep.is-now{color:var(--ink);font-weight:500}
 /* The step being worked on swaps its marker for the turning structure,
    in the same place and at the same size. No box, no panel: an icon
    beside a line of text. */
-.rstep.is-now::before{display:none}
-.rspin{position:absolute;left:-28px;top:50%;width:16px;height:16px;
-  margin-top:-8px}
+.rstep.is-now{color:var(--acc)}
 @media(max-width:780px){
   .research{margin:2px 0 16px}
   .rsteps{font-size:13px}
@@ -1719,6 +1699,65 @@ html.booting .hero .badge i{transform-origin:left center;
   clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   box-shadow:0 0 12px var(--acc-glow);animation:beat 1.1s var(--e-io) infinite}
 
+/* ---- a voice conversation takes the screen ---------------------------
+   Talking to a screen and watching a thin bar at the bottom of it is the
+   wrong shape. For as long as the conversation lasts it is the whole
+   application, so everything behind it goes soft and one structure sits in
+   the middle doing exactly one of three things.
+   It never cuts to a different picture - it moves - because a conversation
+   is one continuous thing and the screen should say so. */
+/* Over everything, because a conversation is the whole application while
+   it lasts. Covering the microphone button is the obvious risk - it is how
+   somebody got in and the first thing they will reach for to get out - so
+   a tap anywhere on the empty space ends the conversation, and the button
+   is in that empty space. Tapping where the microphone is does what
+   tapping the microphone would have done. Escape and Stop do it too. */
+.vstage{position:fixed;inset:0;z-index:90;--lvl:0;
+  background:color-mix(in srgb,var(--bg) 72%,transparent);
+  backdrop-filter:saturate(.9) blur(18px);
+  -webkit-backdrop-filter:saturate(.9) blur(18px);
+  animation:fade-in var(--t-slow) var(--e-out) both}
+.vstage[hidden]{display:none}
+.vstage-in{position:absolute;inset:0;display:grid;
+  grid-template-rows:auto auto auto auto;justify-items:center;align-content:center;
+  gap:24px;padding:32px;text-align:center}
+
+/* The structure itself, one box that never changes size - only what is done
+   to it. Listening, the microphone has the size of it; working, it goes up
+   and out of the way to make room for the steps; speaking, it comes back.
+   Scaling rather than resizing, so none of this costs a layout. */
+.vstage-orb{width:148px;height:148px;
+  transform:translate3d(0,0,0) scale(calc(.82 + var(--lvl) * .30));
+  transition:transform var(--t-reg) var(--e-out),opacity var(--t-slow) var(--e-out)}
+.vstage-orb .hexspin{width:100%;height:100%}
+.vstage-orb .hexspin polygon{stroke-width:1.6}
+.vstage[data-state="working"] .vstage-orb{
+  transform:translate3d(0,-20px,0) scale(.46);opacity:.8}
+.vstage[data-state="speaking"] .vstage-orb{
+  transform:translate3d(0,0,0) scale(.94)}
+
+.vstage-cap{margin:0;max-width:34ch;font:450 16px/1.5 var(--sans);color:var(--ink-2);
+  min-height:24px}
+.vstage[data-state="speaking"] .vstage-cap{color:var(--ink)}
+
+/* The steps, downward, the newest one lit. No panel and no tool names. */
+.vstage-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;
+  min-height:32px}
+.vstage-step{font:450 15px/1.45 var(--sans);color:var(--ink-3);
+  animation:rise-in var(--t-slow) var(--e-out) both}
+.vstage-step.is-now{color:var(--acc);font-weight:500}
+.vstage-stop{font-size:13px;padding:8px 16px}
+
+@media(max-width:640px){
+  .vstage-orb{width:116px;height:116px}
+  .vstage[data-state="speaking"] .vstage-orb{width:104px;height:104px}
+  .vstage-cap{font-size:15px}
+  .vstage-step{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .vstage,.vstage-step{animation:none}
+  .vstage-orb{transition:none}}
+
 /* ---- the membrane ----------------------------------------------------
    A sheet of graphene stretched over a hole is a real object and a famous
    one, and because it is a drumhead rather than a string its modes are
@@ -1761,8 +1800,7 @@ html.booting .hero .badge i{transform-origin:left center;
   to  {transform:scale(calc(var(--r) * 1.05));opacity:calc(var(--o) * .8)}}
 
 @media(prefers-reduced-motion:reduce){
-  .view,.view.peeling{animation:none}
-  .snav-mark{transition:none}}
+  .view,.view.peeling{animation:none}}
 @media(prefers-reduced-motion:reduce){
   .vmem-r{transition:none}
   .vmem[data-state="speaking"] .vmem-r,

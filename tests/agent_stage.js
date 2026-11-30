@@ -72,7 +72,8 @@ const read = (page) => page.evaluate(() => {
       text: r.textContent.trim(),
     })),
     canvasesInStage: window.__host.querySelectorAll("canvas").length,
-    spinning: document.querySelectorAll(".rstep.is-now .rspin").length,
+    orbs: document.querySelectorAll(".research .rorb .hexspin").length,
+    boxed: getComputedStyle(document.querySelector(".research")).borderTopWidth,
   };
 });
 
@@ -90,14 +91,12 @@ const read = (page) => page.evaluate(() => {
     check("the stage draws no canvas", s.canvasesInStage === 0,
       `${s.canvasesInStage} canvas(es) in the stage`);
 
-    /* The step being worked on carries the turning structure, where the
-       finished ones carry a plain marker. A boxed panel was tried here and
-       taken out again: a box is a thing on the page, an icon beside a line
-       of text is a thing happening. */
-    check("the live step carries a spinner, and it is not in a box",
-      s.spinning === 1 && await page.evaluate(
-        () => document.querySelectorAll(".cvd, .research .card, .research > div").length) === 0,
-      `${s.spinning} spinner(s)`);
+    /* One structure, turning, above the work - not a marker on every row
+       and not a panel with a border round it. A box is a thing on the
+       page; this is a thing happening. */
+    check("there is one turning structure above the steps, and no box",
+      s.orbs === 1 && s.boxed === "0px",
+      `${s.orbs} structure(s), border ${s.boxed}`);
 
     await page.evaluate(() => window.__a.step("Searching the measurements"));
     await page.waitForTimeout(80);
@@ -114,8 +113,7 @@ const read = (page) => page.evaluate(() => {
     await page.waitForTimeout(80);
     s = await read(page);
     check("the line advances with each step", s.p > before, `${before} -> ${s.p}`);
-    check("only the step being worked on is spinning", s.spinning === 1,
-      `${s.spinning} spinner(s)`);
+    check("and still only the one", s.orbs === 1, `${s.orbs}`);
     check("the line stops at the live step, not past it", s.p < 1, String(s.p));
     check("the line is drawn by a transform",
       /matrix\(1, 0, 0, 0?\.\d+/.test(s.railScaleY), s.railScaleY);
@@ -126,8 +124,9 @@ const read = (page) => page.evaluate(() => {
     check("finishing closes the line", s.p === 1, String(s.p));
     check("nothing is left live when it is done",
       s.rows.every((r) => r.state === "done"), JSON.stringify(s.rows.map((r) => r.state)));
-    check("and nothing is left spinning once it is done", s.spinning === 0,
-      `${s.spinning} spinner(s)`);
+    check("and it stops being shown once the work is done",
+      await page.evaluate(() => getComputedStyle(
+        document.querySelector(".research .rorb")).display) === "none");
 
     await page.evaluate(() => { window.__a.step("after stop"); window.__a.stop(); });
     const n = (await read(page)).rows.length;

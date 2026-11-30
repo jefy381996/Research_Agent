@@ -140,7 +140,10 @@ async function openApp(browser, device) {
     (on.pressed === "true") === /end voice chat/i.test(on.label),
     JSON.stringify(on));
   if (on.pressed === "true") {
-    await page.click("#mic"); await sleep(400);
+    /* A conversation takes the whole screen while it lasts, so the
+       microphone button is behind that screen and cannot be pressed again.
+       There are three ways back out and Escape is the one a keyboard has. */
+    await page.keyboard.press("Escape"); await sleep(400);
     check("pressing it again turns it off", await page.evaluate(
       () => document.getElementById("mic").getAttribute("aria-pressed") === "false"));
   } else {

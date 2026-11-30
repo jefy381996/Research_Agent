@@ -31,6 +31,15 @@
     if (!host) return Object.assign({}, IDLE);
 
     host.textContent = "";
+    /* The structure, once, large, above everything else - not a marker
+       beside a row. What the agent is doing goes underneath it in plain
+       lines, newest last, so the eye travels downward as the work goes on.
+       No panel, no border, no tool names. */
+    const orb = document.createElement("div");
+    orb.className = "rorb";
+    orb.setAttribute("aria-hidden", "true");
+    if (window.HexSpin) orb.appendChild(HexSpin.make({ className: "live" }));
+    host.appendChild(orb);
     const list = document.createElement("ol");
     list.className = "rsteps";
     const rail = document.createElement("i");
@@ -47,14 +56,7 @@
       const li = document.createElement("li");
       li.className = "rstep is-now";
       li.textContent = text;
-      /* The step being worked on carries the turning structure, in the
-         place the finished steps carry a plain marker. Nothing is boxed:
-         it is an icon beside a line of text, which is all a person needs
-         to see that something is still happening. */
-      if (window.HexSpin) {
-        const spin = HexSpin.make({ className: "rspin live" });
-        li.appendChild(spin);
-      }
+
       // Entrance is staggered by position, and capped like every other
       // stagger in the stylesheet.
       li.style.setProperty("--i", String(rows.length));
@@ -94,6 +96,7 @@
         if (stopped) return;
         settle();
         reach(true);
+        host.classList.add("is-done");
       },
       stop() {
         stopped = true;
