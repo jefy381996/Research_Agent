@@ -98,9 +98,14 @@ const ADD_TURN = () => {
   check("the ring is in a different place half a second later",
     live !== "none" && live !== live2, `${live} -> ${live2}`);
 
+  /* One structure, not all of them: there is a large one on the opening
+     screen as well as the small one on a turn, and they are the same
+     thing at different sizes. */
   check("the brightness runs round the ring rather than all at once",
     await page.evaluate(() => {
-      const cells = [...document.querySelectorAll(".hexspin.live .hexspin-cell")];
+      const one = document.querySelector(".turn .hexspin.live");
+      if (!one) return false;
+      const cells = [...one.querySelectorAll(".hexspin-cell")];
       const d = cells.map((c) => getComputedStyle(c).animationDelay);
       return new Set(d).size === cells.length && cells.length === 6;
     }));
@@ -132,19 +137,27 @@ const ADD_TURN = () => {
     `${before} -> ${after}`);
 
   /* ── it fits where it is put ───────────────────────────────────────── */
+  /* The one that sits beside a line of text has to fit beside a line of
+     text. The one on the opening screen and the one on the voice stage
+     are the subject of their own space and are sized on purpose, so they
+     are measured against what holds them rather than against a row. */
   const fits = await page.evaluate(() => {
     const bad = [];
     for (const s of document.querySelectorAll(".hexspin")) {
       const r = s.getBoundingClientRect();
-      const row = s.parentElement.getBoundingClientRect();
-      if (r.height > 26) bad.push("too big: " + Math.round(r.height));
+      const host = s.parentElement;
+      const row = host.getBoundingClientRect();
+      const ownsItsSpace = host.classList.contains("heroorb")
+        || host.classList.contains("vstage-orb") || host.classList.contains("rorb");
+      if (!ownsItsSpace && r.height > 26) bad.push("too big: " + Math.round(r.height));
       if (row.height && r.height > row.height + 1) {
-        bad.push("taller than its row: " + Math.round(r.height) + " in " + Math.round(row.height));
+        bad.push("taller than what holds it: " + Math.round(r.height)
+                 + " in " + Math.round(row.height));
       }
     }
     return bad;
   });
-  check("it never outgrows the row it sits in", fits.length === 0, fits.slice(0, 3).join(" | "));
+  check("it never outgrows what holds it", fits.length === 0, fits.slice(0, 3).join(" | "));
 
   /* ── somebody who asked for less motion ────────────────────────────── */
   await ctx.close();

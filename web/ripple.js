@@ -19,8 +19,13 @@
   /* Only controls that already clip their own content. A ring needs the
      element to hide what spills past its edge, and forcing that on
      something that deliberately overflows would clip the thing itself. */
+  /* Not .sitem. A ripple is a circle growing out of the point that was
+     pressed, and on a wide sidebar row it grows down and across the name
+     - which does not read as a press, it reads as the row stretching. A
+     section in the sidebar is a destination, and arriving is the feedback;
+     it does not need a second opinion. */
   const TOUCHABLE = [
-    ".btn", ".chips button", ".excard", ".sitem", ".mode", ".tab",
+    ".btn", ".chips button", ".excard", ".mode", ".tab",
     ".calc", ".exfilters button", ".src", ".cpaper", ".fi", ".stat",
   ].join(",");
 

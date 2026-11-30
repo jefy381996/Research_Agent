@@ -23,8 +23,21 @@ from typing import Any
 
 import requests
 
-TIMEOUT = 120
-MAX_RETRIES = 5
+# How long one call to the model may take, and how many times it is worth
+# asking again. These were 120 seconds and five attempts, with a rate-limit
+# wait of up to forty-five seconds between them - which on a free tier,
+# where being rate limited is the normal case rather than the exception,
+# is up to three minutes of waiting inside a single round of an agent that
+# is allowed eight rounds. That is where "it takes minutes" came from.
+# Both are environment variables so a paid key can raise them again.
+TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "45"))
+MAX_RETRIES = int(os.environ.get("LLM_RETRIES", "3"))
+# The longest it is worth sleeping when the provider says "not so fast".
+RATE_WAIT_MAX = float(os.environ.get("LLM_RATE_WAIT", "8"))
+# How much the model may write in one round. Generation time is roughly
+# proportional to this, and an answer of four thousand tokens is not an
+# answer anybody reads - it was four times what the longest real one needs.
+MAX_TOKENS = int(os.environ.get("LLM_MAX_TOKENS", "1500"))
 
 PROVIDERS = {
     "groq": {
@@ -85,7 +98,7 @@ def status() -> dict:
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None,
-         temperature: float = 0.0, max_tokens: int = 4000) -> dict:
+         temperature: float = 0.0, max_tokens: int = MAX_TOKENS) -> dict:
     """One turn. Returns text, any tool calls, and what it cost."""
     name = provider_name()
     spec = PROVIDERS.get(name)
@@ -114,8 +127,8 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                         "gemini": _read_gemini}[style](response.json())
             last = f"HTTP {response.status_code}: {response.text[:220]}"
             if response.status_code == 429:
-                wait = float(response.headers.get("retry-after") or 3 * attempt)
-                time.sleep(min(wait, 45))
+                wait = float(response.headers.get("retry-after") or 2 * attempt)
+                time.sleep(min(wait, RATE_WAIT_MAX))
                 continue
             if response.status_code == 413:
                 detail = ""
