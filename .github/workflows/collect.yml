@@ -22,7 +22,11 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          # 3.13, because requirements.txt is pinned against it:
+          # numpy 2.5.4 needs 3.12 or newer, so pip refused to
+          # install anything at all on 3.11 and both of these
+          # workflows failed at the first step that mattered.
+          python-version: '3.13'
           cache: pip
 
       - name: Install pinned dependencies
