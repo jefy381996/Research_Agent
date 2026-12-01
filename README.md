@@ -443,7 +443,8 @@ One way, and nobody is asked to choose it.
 **With no key**, both halves are the browser's own: free, nothing downloaded,
 and a flat voice that writes "graphing" for graphene.
 
-**With `GROQ_API_KEY` set**, both halves become the hosted ones automatically.
+**With `OPENAI_API_KEY` set** (or `GROQ_API_KEY`), both halves become the
+hosted ones automatically.
 There is nothing else to configure and no button to press: `/api/voice/status`
 reports what is available and the page uses the best it is offered. The page
 never sees the credential, because a page holding one would hand it to
@@ -502,12 +503,20 @@ one line": the first answer plays and the conversation never resumes.
 
 Two things the supplier requires, and neither is in this repository:
 
-1. A key from <https://console.groq.com>, set as `GROQ_API_KEY`.
-2. For the voice only, the model's terms accepted once in that console. Until
-   that is done, listening works and speaking falls back to the browser's own
-   voice; `/api/voice/speak` returns the supplier's own explanation rather
-   than a bare status code, because a bare status code sent this author
-   looking in the wrong place for an hour.
+1. A key from <https://platform.openai.com>, set as `OPENAI_API_KEY`. One
+   key does the thinking, the hearing and the speaking; the hearing uses
+   `gpt-transcribe` and the speaking `gpt-4o-mini-tts`, both read off the
+   supplier's own API reference rather than remembered, because the names
+   move and the speech endpoint accepts only four of them.
+2. A key from <https://console.groq.com> as `GROQ_API_KEY` does the same job
+   and is used when no OpenAI key is present. Its free tier cannot run the
+   agent: eight thousand tokens a minute against a tool list that is fifteen
+   hundred on its own, re-sent every round. For the voice it also needs the
+   model's terms accepted once in that console; until that is done, listening
+   works and speaking falls back to the browser's own voice. Either way
+   `/api/voice/speak` returns the supplier's own explanation rather than a
+   bare status code, because a bare status code sent this author looking in
+   the wrong place for an hour.
 
 The model names are not hard-coded. `playai-tts`, which this originally used,
 was decommissioned by the supplier between one commit and the next; the model
@@ -526,7 +535,7 @@ OpenAI `audio/speech` shape works:
 |---|---|
 | `TTS_URL` | the address to post to, e.g. `https://api.openai.com/v1/audio/speech` |
 | `TTS_API_KEY` | the key for it (`TTS_KEY_ENV` renames the variable if you need to) |
-| `TTS_MODEL` | the model, default `tts-1` |
+| `TTS_MODEL` | the model, default `gpt-4o-mini-tts` on an OpenAI key |
 | `TTS_VOICE` | the voice, default `alloy` |
 
 With none of these set, the browser's own voice reads the answers and nothing
