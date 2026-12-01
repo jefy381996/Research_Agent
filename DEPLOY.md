@@ -26,36 +26,71 @@ search and export. None of it calls anything outside the box.
 Agent mode is the one part that needs an outside model. It is off until you
 give it a key, and the interface says so rather than failing silently.
 
-1. Get a key from <https://console.groq.com> → **API Keys**.
-2. In Railway, open the service → **Variables** → **New Variable**.
-3. Add these two:
+### Buying the key
+
+1. Go to <https://platform.openai.com> and sign in, or create an account.
+2. **Add money before you make a key.** Open **Settings → Billing**, add a
+   payment method, then **Add to credit balance**. The minimum is $5. A key
+   with no credit behind it answers every request with a 429 and the app
+   reports that the agent could not be reached - the same symptom as having
+   no key at all, for a completely different reason.
+3. Open **API keys** in the left menu, then **Create new secret key**. Give
+   it a name you will recognise, such as `graphene-agent`.
+4. Copy it. It begins `sk-` and it is shown **once**; if you lose it, delete
+   that key and make another.
+
+### Putting it into Railway
+
+5. In Railway, open the service → **Variables** → **New Variable**.
+6. Add these two, and nothing else:
 
    | Name | Value |
    |---|---|
-   | `LLM_PROVIDER` | `groq` |
-   | `GROQ_API_KEY` | your key |
+   | `LLM_PROVIDER` | `openai` |
+   | `OPENAI_API_KEY` | the `sk-...` key you just copied |
 
-4. Railway redeploys on its own. Agent mode is now live.
+7. **Delete `GROQ_API_KEY`** if it is still there. The application prefers
+   the OpenAI key when both are present, so leaving it will not break
+   anything, but a key nobody uses is a key nobody notices has leaked.
+8. Railway redeploys on its own, which takes a minute or two.
 
-**Read this before the demo.** Groq's free tier allows 8,000 tokens a minute.
-The agent sends the question, its thirteen tool descriptions and the rows the
-tools return, so a single real question goes past that and comes back as a 413.
-Agent mode needs Groq's paid tier — their developer tier starts around $20 and
-is far above what a demo uses. Instant mode stays free and unlimited either
-way. If you would rather not pay yet, run the demo in Instant mode and show
-Agent mode from the cached answers, which replay with no key at all.
+### Checking it worked
 
-To use a different model later, change one variable:
+9. Open `https://YOUR-APP.up.railway.app/api/agent/status` in a browser.
+   It should say `"provider":"openai"`, `"model":"gpt-6.1-terra"` and
+   `"configured":true`.
+10. Open `https://YOUR-APP.up.railway.app/api/voice/status`. Both `listen`
+    and `speak` should be `true`. One key does all three jobs: the thinking,
+    the hearing and the speaking.
+11. Ask one question in Agent mode. Then look at **Usage** on the OpenAI
+    dashboard: it will show what that question actually cost, which is worth
+    knowing before a demo rather than after one.
 
-| Provider | `LLM_PROVIDER` | Key variable | Default model |
-|---|---|---|---|
-| Groq | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` |
-| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
-| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
-| Google | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+### What it costs
 
-Set `LLM_MODEL` to override the default for whichever you choose. Nothing else
-in the app changes.
+Measured against this application's own request - a 881-token instruction,
+15 tool descriptions of 1,523 tokens re-sent every round, and 5 rounds -
+one question bills about 25,970 tokens in and 1,140 out.
+
+| Model | Per question | Per $1 |
+|---|---|---|
+| `gpt-6.1-terra` (default) | $0.032 | about 32 questions |
+| `gpt-6-luna` | $0.003 | about 310 questions |
+
+Spoken questions add about $0.006 for the hearing and the speaking together.
+$5 of credit is roughly 150 questions on the default, or 1,500 on the cheaper
+one. Set `LLM_MODEL` to `gpt-6-luna` to move down once the agent is answering
+properly; it is not the default because the reason for leaving Groq was
+unreliability, not cost.
+
+### If you would rather stay on Groq
+
+Agent mode needs Groq's paid tier - the free one allows 8,000 tokens a minute
+and the tool list alone is 1,523 of them, re-sent every round, which is why
+every question came back as "The agent could not be reached". Set
+`LLM_PROVIDER` to `groq` and `GROQ_API_KEY` to a key on a paid plan and
+nothing else changes. Instant mode is free and unlimited either way, and the
+questions already answered replay with no key at all.
 
 ## Part 3 — the rest of the settings
 

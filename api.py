@@ -813,8 +813,6 @@ def post_extract_text(payload: dict):
 # holds the credential. That is the whole reason these two endpoints exist
 # rather than the browser calling the vendor directly.
 
-GROQ_TRANSCRIBE = "https://api.groq.com/openai/v1/audio/transcriptions"
-GROQ_ASR_MODEL = os.environ.get("GROQ_ASR_MODEL", "whisper-large-v3-turbo")
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 # Terms the recogniser is told to expect. A general recogniser writes
 # "graphing" for "graphene"; naming the vocabulary up front costs nothing.
@@ -823,21 +821,57 @@ ASR_PROMPT = ("Graphene, reduced graphene oxide, rGO, graphene oxide, CVD, "
               "specific capacity, mAh/g, coulombic efficiency, supercapacitor, "
               "thermal conductivity, sheet resistance, Young's modulus.")
 
-# One key, not four settings. Whoever runs this should have to supply a
-# single credential and nothing else, so when GROQ_API_KEY is present the
-# voice defaults to the same supplier that is already doing the listening.
-# Every one of these is still an environment variable, so moving to another
-# supplier remains configuration rather than code.
+# One key, not six settings. Whoever runs this supplies a single credential
+# and the hearing, the speaking and the thinking all follow it. OPENAI_API_KEY
+# is preferred when both are present, because a Groq free key cannot run the
+# agent - eight thousand tokens a minute against a tool list that is fifteen
+# hundred on its own, re-sent every round - and a reader whose questions fail
+# is worse served than one who waits a moment longer for them to work.
+#
+# Every model id below was read off the supplier's own API reference rather
+# than remembered, because the names move: "tts-1" and "whisper-1" are still
+# accepted but marked superseded, and the speech endpoint takes only four
+# models, none of which is the realtime one its price list advertises.
+#   speech  -> tts-1, tts-1-hd, gpt-4o-mini-tts, gpt-4o-mini-tts-2025-12-15
+#   hearing -> gpt-transcribe, gpt-4o-transcribe, gpt-4o-mini-transcribe,
+#              gpt-4o-mini-transcribe-2025-12-15, whisper-1,
+#              gpt-4o-transcribe-diarize
+# Every one is still an environment variable, so moving supplier again stays
+# configuration rather than code.
+_OPENAI = bool(os.environ.get("OPENAI_API_KEY", "").strip())
 _GROQ = bool(os.environ.get("GROQ_API_KEY", "").strip())
-TTS_URL = os.environ.get(
-    "TTS_URL", "https://api.groq.com/openai/v1/audio/speech" if _GROQ else "")
-TTS_KEY_ENV = os.environ.get("TTS_KEY_ENV", "GROQ_API_KEY" if _GROQ else "TTS_API_KEY")
-TTS_MODEL = os.environ.get(
-    "TTS_MODEL", "canopylabs/orpheus-v1-english" if _GROQ else "tts-1")
-TTS_VOICE = os.environ.get("TTS_VOICE", "troy" if _GROQ else "alloy")
+
+if _OPENAI:
+    _ASR_URL = "https://api.openai.com/v1/audio/transcriptions"
+    _ASR_KEY_ENV, _ASR_MODEL = "OPENAI_API_KEY", "gpt-transcribe"
+    _SPEAK_URL = "https://api.openai.com/v1/audio/speech"
+    _SPEAK_KEY_ENV, _SPEAK_MODEL = "OPENAI_API_KEY", "gpt-4o-mini-tts"
+    _SPEAK_VOICE, _SPEAK_FORMAT = "alloy", "mp3"
+elif _GROQ:
+    _ASR_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+    _ASR_KEY_ENV, _ASR_MODEL = "GROQ_API_KEY", "whisper-large-v3-turbo"
+    _SPEAK_URL = "https://api.groq.com/openai/v1/audio/speech"
+    _SPEAK_KEY_ENV, _SPEAK_MODEL = "GROQ_API_KEY", "canopylabs/orpheus-v1-english"
+    _SPEAK_VOICE, _SPEAK_FORMAT = "troy", "wav"
+else:
+    _ASR_URL = _SPEAK_URL = ""
+    _ASR_KEY_ENV, _ASR_MODEL = "ASR_API_KEY", ""
+    _SPEAK_KEY_ENV, _SPEAK_MODEL = "TTS_API_KEY", ""
+    _SPEAK_VOICE, _SPEAK_FORMAT = "alloy", "mp3"
+
+ASR_URL = os.environ.get("ASR_URL", _ASR_URL)
+ASR_KEY_ENV = os.environ.get("ASR_KEY_ENV", _ASR_KEY_ENV)
+# GROQ_ASR_MODEL is still read, so an existing deployment keeps its setting.
+ASR_MODEL = os.environ.get("ASR_MODEL", os.environ.get("GROQ_ASR_MODEL", _ASR_MODEL))
+TTS_URL = os.environ.get("TTS_URL", _SPEAK_URL)
+TTS_KEY_ENV = os.environ.get("TTS_KEY_ENV", _SPEAK_KEY_ENV)
+TTS_MODEL = os.environ.get("TTS_MODEL", _SPEAK_MODEL)
+# alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer, verse,
+# marin and cedar are what the speech endpoint documents.
+TTS_VOICE = os.environ.get("TTS_VOICE", _SPEAK_VOICE)
 # Suppliers disagree about this and one of them accepts only wav, so it is a
 # setting like everything else here rather than a constant in the request.
-TTS_FORMAT = os.environ.get("TTS_FORMAT", "wav" if _GROQ else "mp3")
+TTS_FORMAT = os.environ.get("TTS_FORMAT", _SPEAK_FORMAT)
 TTS_MEDIA = {"wav": "audio/wav", "mp3": "audio/mpeg", "ogg": "audio/ogg",
              "flac": "audio/flac", "opus": "audio/opus"}
 
@@ -865,9 +899,10 @@ def _why_refused(resp):
 def _voice_services():
     """Which hosted halves are configured. Neither is required."""
     return {
-        "listen": bool(os.environ.get("GROQ_API_KEY", "").strip()),
+        "listen": bool(ASR_URL and os.environ.get(ASR_KEY_ENV, "").strip()),
         "speak": bool(TTS_URL and os.environ.get(TTS_KEY_ENV, "").strip()),
-        "listen_model": GROQ_ASR_MODEL if os.environ.get("GROQ_API_KEY") else "",
+        "listen_model": ASR_MODEL if (
+            ASR_URL and os.environ.get(ASR_KEY_ENV, "").strip()) else "",
         "speak_voice": TTS_VOICE if TTS_URL else "",
     }
 
@@ -881,8 +916,8 @@ def voice_status():
 def voice_transcribe(file: UploadFile = File(...)):
     """Audio in, words out. The recording is held in memory and forwarded; it
     is never written to disk and never stored."""
-    key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not key:
+    key = os.environ.get(ASR_KEY_ENV, "").strip()
+    if not (ASR_URL and key):
         raise HTTPException(status_code=503,
                             detail="no transcription service is configured")
     raw = file.file.read()
@@ -893,11 +928,11 @@ def voice_transcribe(file: UploadFile = File(...)):
     try:
         import requests
         resp = requests.post(
-            GROQ_TRANSCRIBE,
+            ASR_URL,
             headers={"Authorization": f"Bearer {key}"},
             files={"file": (file.filename or "speech.wav", raw,
                             file.content_type or "audio/wav")},
-            data={"model": GROQ_ASR_MODEL, "response_format": "json",
+            data={"model": ASR_MODEL, "response_format": "json",
                   "language": "en", "prompt": ASR_PROMPT},
             timeout=45)
     except Exception as exc:
