@@ -41,6 +41,16 @@
   --lattice-node:rgba(168,186,200,.125);
   --lattice-glow:#8EBBDC;
   --lattice-flake:rgba(173,196,214,.20);
+  /* Data marks. Not the interface accent: #8EBBDC measures a chroma of
+     0.067 against this surface, which is below the floor at which a filled
+     shape still reads as a colour rather than as grey - fine for a line of
+     text, wrong for a bar somebody is asked to compare. These two were
+     checked rather than chosen: lightness inside the dark band, chroma
+     above the floor, 13.3 apart for the commonest colour blindness and
+     23.5 apart for everyone else, both clear of 3:1 on the surface. */
+  --viz:#589ED3;
+  --viz-soft:rgba(88,158,211,.14);
+  --viz-flag:#E8707A;
   --lattice-glow-soft:rgba(142,187,220,.045);
   --lattice-glow-far:rgba(142,187,220,.013);
   /* a growing film: a grain, its edge, and what both become
@@ -346,17 +356,8 @@ input[type=number]{font-family:var(--mono)}
 
 /* ── charts ─────────────────────────────────────────────── */
 .chart{width:100%;display:block;overflow:visible}
-.chart .ax{stroke:var(--line);stroke-width:1}
 .chart .gl{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3;opacity:.7}
 .chart text{font:450 11.5px var(--mono);fill:var(--ink-3)}
-.chart text.lab{font-family:var(--sans);font-size:11px;fill:var(--ink-2)}
-.chart text.val{font-family:var(--mono);font-size:10.5px;fill:var(--ink-2);font-weight:500}
-.chart .bar{fill:var(--b3);transition:fill var(--t-fast)}
-.chart .bar.q1{fill:var(--b1)} .chart .bar.q2{fill:var(--b2)}
-.chart .bar.q3{fill:var(--b3)} .chart .bar.q4{fill:var(--b4)}
-.chart g.it:hover .bar{fill:var(--acc)}
-.chart .med{stroke:var(--acc);stroke-width:2;stroke-linecap:round}
-.chart .medlab{fill:var(--acc);font-weight:600}
 .chart .hit{fill:transparent;cursor:default}
 .ctip{position:fixed;z-index:90;pointer-events:none;background:var(--surf);
   border:1px solid var(--line-2);border-radius:var(--r-s);padding:8px 12px;
@@ -839,19 +840,28 @@ table.g td a{display:inline-flex;align-items:center;min-height:var(--row);
   transition:outline-offset var(--t-fast) var(--e-out)}
 
 /* --- charts draw themselves ------------------------------------------- */
-.chart .bar{transform-box:fill-box;transform-origin:bottom;
-  animation:bar-grow var(--t-slow) var(--e-out) both;
-  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
 @keyframes bar-grow{from{transform:scaleY(0)}}
-.chart.h .bar{transform-origin:left;animation-name:bar-grow-x}
-@keyframes bar-grow-x{from{transform:scaleX(0)}}
 .chart path[data-draw]{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
   animation:draw var(--t-slow) var(--e-out) var(--t-fast) both}
 @keyframes draw{to{stroke-dashoffset:0}}
 .chart circle{animation:pop var(--t-slow) var(--e-out) both;
   animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
 @keyframes pop{from{transform:scale(0);opacity:0}}
-.chart .med,.chart .medlab{animation:fade-in var(--t-slow) var(--e-out) var(--t-slow) both}
+
+/* The distribution grows out of its baseline and the comparison's marks
+   arrive along the axis, both on the stagger everything else here uses, so
+   an answer arrives as one thing rather than a page with two still pictures
+   pasted into it. The lines and the lettering only fade: a number sliding
+   into place is a number you cannot read while it does. */
+.spread-bar{transform-box:fill-box;transform-origin:bottom;
+  animation:bar-grow var(--t-slow) var(--e-out) both;
+  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
+.spread-median,.spread-mark,.spread-mark-d,.spread-lab-mid,.spread-lab-mark,
+.spread-mid{animation:fade-in var(--t-slow) var(--e-out) var(--t-fast) both}
+.rng-dot{animation:pop var(--t-slow) var(--e-out) both;
+  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
+.rng-span{animation:fade-in var(--t-slow) var(--e-out) both;
+  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
 .ctip{animation:fade-in var(--t-fast) var(--e-out) both}
 
 /* --- the number settles --------------------------------------------- */
@@ -1749,6 +1759,124 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 @media(prefers-reduced-motion:reduce){
   .vstage,.vstage-step{animation:none}
   .vstage-orb{transition:none}}
+
+
+/* ---- what the literature reports, drawn --------------------------------
+   One series, so no legend and one colour for every bar: the caption says
+   what is plotted, and the height already says which bars are tall. Three
+   numbers only - the middle and the two extremes - because a number on
+   every bar is read as noise and skipped.
+
+   The drawing is built at the measured pixel width, one unit per pixel, so
+   this sets no height: the picture is already the right shape and height
+   follows from it. A fixed height here would stretch the lettering. */
+.spread{position:relative;margin:20px 0 0;padding:0;border:0}
+.spread-cap{font:450 13px/1.5 var(--sans);color:var(--ink-2);margin:0 0 12px}
+.spread-cap b{color:var(--ink);font-weight:600}
+.spread-scale{color:var(--ink-3)}
+.spread-svg{display:block;width:100%;height:auto;overflow:visible}
+
+/* the middle half, behind the bars: where most of the field sits */
+.spread-mid{fill:var(--viz-soft)}
+.spread-axis{stroke:var(--line-2);stroke-width:1}
+/* the powers of ten, drawn only on a scale spaced by them: recessive enough
+   that the bars stay the subject, present enough to read a magnitude off */
+.spread-grid{stroke:var(--line);stroke-width:1}
+.spread-bar{fill:var(--viz);transition:fill var(--t-fast) var(--e-out)}
+/* a bar can be three pixels wide; the thing you point at should not be */
+.spread-hit{fill:transparent}
+.spread-barg{cursor:default}
+.spread-barg.is-on .spread-bar{fill:var(--acc-hi)}
+.spread-bar:focus-visible{outline:none}
+.spread-barg:focus-within .spread-bar{fill:var(--acc-hi)}
+
+/* the middle value, solid; the reader's own value, dashed and named */
+.spread-median{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.spread-mark{stroke:var(--ink-2);stroke-width:2;stroke-dasharray:3 4;
+  stroke-linecap:round}
+.spread-mark-d{fill:var(--ink-2)}
+.spread-lab{font:450 11px var(--mono);fill:var(--ink-3)}
+.spread-lab-mid{font:600 12.5px var(--sans);fill:var(--ink)}
+.spread-lab-mark{font:450 12px var(--sans);fill:var(--ink-2)}
+
+/* the band means something, so it says what, with a swatch beside the words */
+.spread-key{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.5 var(--sans);color:var(--ink-3)}
+.spread-key-band{flex:0 0 auto;width:16px;height:12px;margin-top:4px;
+  background:var(--viz-soft);border-radius:2px}
+
+/* what it does not vouch for: a shape and a sentence, never colour alone */
+.spread-flag{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.5 var(--sans);color:var(--ink-2)}
+.spread-flag-i{flex:0 0 auto;width:9px;height:9px;margin-top:6px;
+  background:var(--viz-flag);
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+
+/* every number in the picture, in words, for anyone it does not reach */
+.spread-table{margin:12px 0 0}
+.spread-table summary{cursor:pointer;list-style:none;
+  font:450 12.5px var(--sans);color:var(--acc)}
+.spread-table summary::-webkit-details-marker{display:none}
+.spread-table summary:hover{color:var(--acc-hi)}
+.spread-table table{margin-top:8px}
+
+/* width:max-content keeps a short note on one line; the cap makes a long one
+   wrap rather than hang off the side of the card, which it did on a phone,
+   where a row's note runs to half a sentence. */
+.spread-tip{position:absolute;transform:translate(-50%,-116%);pointer-events:none;
+  background:var(--surf-3);color:var(--ink);border:1px solid var(--line-2);
+  border-radius:var(--r-s);padding:6px 12px;z-index:5;text-align:center;
+  width:max-content;max-width:min(280px,88%);white-space:normal;
+  font:450 12px/1.45 var(--sans);box-shadow:var(--sh-2)}
+
+@media(max-width:640px){.spread-cap{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.spread-bar{transition:none}}
+
+/* ---- groups compared, when their medians are decades apart -------------
+   Not bars. A bar promises its length is its value, so it cannot be put on a
+   scale spaced by factors of ten without lying; a dot on an axis promises
+   nothing and can. The dot is the middle value, the line through it the
+   middle half, and the row order says which is largest. */
+.rng{position:relative;margin:0;padding:0;border:0}
+.rng-cap{font:450 13px/1.5 var(--sans);color:var(--ink-2);margin:0 0 12px}
+.rng-svg{display:block;width:100%;height:auto;overflow:visible}
+
+.rng-grid{stroke:var(--line);stroke-width:1}
+.rng-axis{stroke:var(--line-2);stroke-width:1}
+.rng-tick{font:450 11px var(--mono);fill:var(--ink-3)}
+.rng-name{font:450 12.5px var(--sans);fill:var(--ink-2)}
+.rng-val{font:450 12px var(--mono);fill:var(--ink-2)}
+/* how many measurements the row rests on: the number that decides whether
+   the number beside it means anything, so dimmer but never unreadable */
+.rng-n{font-size:11px;fill:var(--ink-3)}
+.rng-span{stroke:var(--viz);stroke-width:3;stroke-linecap:round;opacity:.38}
+.rng-dot{fill:var(--viz)}
+.rng-hit{fill:transparent}
+.rng-row{cursor:default}
+.rng-row:focus{outline:none}
+
+/* colour is identity: the row the question was about, never the longest */
+.rng-row.is-lit .rng-name{fill:var(--ink);font-weight:600}
+.rng-row.is-lit .rng-val{fill:var(--ink-2)}
+.rng-row.is-lit .rng-dot{fill:var(--acc-hi)}
+.rng-row.is-lit .rng-span{stroke:var(--acc-hi);opacity:.5}
+.rng-row.is-on .rng-dot,.rng-row:focus-within .rng-dot{fill:var(--acc-hi)}
+.rng-row.is-on .rng-name,.rng-row:focus-within .rng-name{fill:var(--ink)}
+
+.rng-key{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.5 var(--sans);color:var(--ink-3)}
+.rng-key-m{flex:0 0 auto;width:16px;height:12px;margin-top:4px;
+  background:linear-gradient(to right,transparent 2px,
+    color-mix(in srgb,var(--viz) 38%,transparent) 2px 14px,transparent 14px) center/100% 3px no-repeat,
+    radial-gradient(circle at 50% 50%,var(--viz) 2.5px,transparent 2.5px)}
+.rng-table{margin:12px 0 0}
+.rng-table summary{cursor:pointer;list-style:none;
+  font:450 12.5px var(--sans);color:var(--acc)}
+.rng-table summary::-webkit-details-marker{display:none}
+.rng-table summary:hover{color:var(--acc-hi)}
+.rng-table table{margin-top:8px}
+
+@media(max-width:640px){.rng-cap{font-size:12.5px}}
 
 /* ---- the membrane ----------------------------------------------------
    A sheet of graphene stretched over a hole is a real object and a famous
