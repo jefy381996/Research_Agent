@@ -41,6 +41,16 @@
   --lattice-node:rgba(168,186,200,.125);
   --lattice-glow:#8EBBDC;
   --lattice-flake:rgba(173,196,214,.20);
+  /* Data marks. Not the interface accent: #8EBBDC measures a chroma of
+     0.067 against this surface, which is below the floor at which a filled
+     shape still reads as a colour rather than as grey - fine for a line of
+     text, wrong for a bar somebody is asked to compare. These two were
+     checked rather than chosen: lightness inside the dark band, chroma
+     above the floor, 13.3 apart for the commonest colour blindness and
+     23.5 apart for everyone else, both clear of 3:1 on the surface. */
+  --viz:#589ED3;
+  --viz-soft:rgba(88,158,211,.14);
+  --viz-flag:#E8707A;
   --lattice-glow-soft:rgba(142,187,220,.045);
   --lattice-glow-far:rgba(142,187,220,.013);
   /* a growing film: a grain, its edge, and what both become
@@ -1749,6 +1759,74 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 @media(prefers-reduced-motion:reduce){
   .vstage,.vstage-step{animation:none}
   .vstage-orb{transition:none}}
+
+
+/* ---- what the literature reports, drawn --------------------------------
+   One series, so no legend and one colour for every bar: the caption says
+   what is plotted, and the height already says which bars are tall. Three
+   numbers only - the middle and the two extremes - because a number on
+   every bar is read as noise and skipped.
+
+   The drawing is built at the measured pixel width, one unit per pixel, so
+   this sets no height: the picture is already the right shape and height
+   follows from it. A fixed height here would stretch the lettering. */
+.spread{position:relative;margin:20px 0 0;padding:0;border:0}
+.spread-cap{font:450 13px/1.5 var(--sans);color:var(--ink-2);margin:0 0 12px}
+.spread-cap b{color:var(--ink);font-weight:600}
+.spread-scale{color:var(--ink-3)}
+.spread-svg{display:block;width:100%;height:auto;overflow:visible}
+
+/* the middle half, behind the bars: where most of the field sits */
+.spread-mid{fill:var(--viz-soft)}
+.spread-axis{stroke:var(--line-2);stroke-width:1}
+/* the powers of ten, drawn only on a scale spaced by them: recessive enough
+   that the bars stay the subject, present enough to read a magnitude off */
+.spread-grid{stroke:var(--line);stroke-width:1}
+.spread-bar{fill:var(--viz);transition:fill var(--t-fast) var(--e-out)}
+/* a bar can be three pixels wide; the thing you point at should not be */
+.spread-hit{fill:transparent}
+.spread-barg{cursor:default}
+.spread-barg.is-on .spread-bar{fill:var(--acc-hi)}
+.spread-bar:focus-visible{outline:none}
+.spread-barg:focus-within .spread-bar{fill:var(--acc-hi)}
+
+/* the middle value, solid; the reader's own value, dashed and named */
+.spread-median{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.spread-mark{stroke:var(--ink-2);stroke-width:2;stroke-dasharray:3 4;
+  stroke-linecap:round}
+.spread-mark-d{fill:var(--ink-2)}
+.spread-lab{font:450 11px var(--mono);fill:var(--ink-3)}
+.spread-lab-mid{font:600 12.5px var(--sans);fill:var(--ink)}
+.spread-lab-mark{font:450 12px var(--sans);fill:var(--ink-2)}
+
+/* the band means something, so it says what, with a swatch beside the words */
+.spread-key{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.5 var(--sans);color:var(--ink-3)}
+.spread-key-band{flex:0 0 auto;width:16px;height:12px;margin-top:4px;
+  background:var(--viz-soft);border-radius:2px}
+
+/* what it does not vouch for: a shape and a sentence, never colour alone */
+.spread-flag{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.5 var(--sans);color:var(--ink-2)}
+.spread-flag-i{flex:0 0 auto;width:9px;height:9px;margin-top:6px;
+  background:var(--viz-flag);
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+
+/* every number in the picture, in words, for anyone it does not reach */
+.spread-table{margin:12px 0 0}
+.spread-table summary{cursor:pointer;list-style:none;
+  font:450 12.5px var(--sans);color:var(--acc)}
+.spread-table summary::-webkit-details-marker{display:none}
+.spread-table summary:hover{color:var(--acc-hi)}
+.spread-table table{margin-top:8px}
+
+.spread-tip{position:absolute;transform:translate(-50%,-116%);pointer-events:none;
+  background:var(--surf-3);color:var(--ink);border:1px solid var(--line-2);
+  border-radius:var(--r-s);padding:6px 12px;white-space:nowrap;z-index:5;
+  font:450 12px var(--sans);box-shadow:var(--sh-2)}
+
+@media(max-width:640px){.spread-cap{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.spread-bar{transition:none}}
 
 /* ---- the membrane ----------------------------------------------------
    A sheet of graphene stretched over a hole is a real object and a famous

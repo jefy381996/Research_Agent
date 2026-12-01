@@ -1748,52 +1748,6 @@ function tip(html, x, y) {
 }
 const untip = () => { if (tipEl) tipEl.hidden = true; };
 
-/* One extreme value flattens a histogram into a single bar and tells the
-   reader nothing. Drop the outer 5% at each end for the picture only; the
-   headline figure above it still states the real minimum and maximum. */
-function trimTails(values, frac = 0.05) {
-  const v = values.filter(Number.isFinite).sort((x, y) => x - y);
-  if (v.length < 20) return v;
-  const k = Math.floor(v.length * frac);
-  const cut = v.slice(k, v.length - k);
-  return cut.length >= 5 ? cut : v;
-}
-
-function histogram(values, unit, label) {
-  const W = 560, H = 170, P = { t: 14, r: 12, b: 30, l: 12 };
-  const s = spread(values);
-  const bins = Math.min(18, Math.max(6, Math.round(Math.sqrt(values.length))));
-  const lo = s.min, hi = s.max === s.min ? s.min + 1 : s.max;
-  const w = (hi - lo) / bins;
-  const counts = new Array(bins).fill(0);
-  values.forEach((v) => { counts[Math.min(bins - 1, Math.floor((v - lo) / w))] += 1; });
-  const peak = Math.max(...counts, 1);
-  const iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const bw = iw / bins;
-  const x = (v) => P.l + ((v - lo) / (hi - lo)) * iw;
-  let bars = "";
-  counts.forEach((c, i) => {
-    const h = c ? Math.max(2, (c / peak) * ih) : 0;
-    const bx = P.l + i * bw, by = P.t + ih - h;
-    const from = lo + i * w, to = lo + (i + 1) * w;
-    const q = c / peak > .75 ? "q4" : c / peak > .45 ? "q3" : c / peak > .2 ? "q2" : "q1";
-    bars += `<g class="it" data-tip="${esc(`<b>${c} measurement${c === 1 ? "" : "s"}</b>`
-      + `${fmt(from, 0)}&ndash;${fmt(to, 0)} ${unit}`)}">
-      <rect class="bar ${q}" x="${bx + 1}" y="${by}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2"></rect>
-      <rect class="hit" x="${bx}" y="${P.t}" width="${bw}" height="${ih}"></rect></g>`;
-  });
-  const mx = x(s.median);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"
-    aria-label="${esc(`Distribution of ${label}: from ${fmt(s.min, 0)} to ${fmt(s.max, 0)} ${unit}, median ${fmt(s.median, 0)}`)}">
-    <line class="ax" x1="${P.l}" y1="${P.t + ih}" x2="${W - P.r}" y2="${P.t + ih}"></line>
-    ${bars}
-    <line class="med" x1="${mx}" y1="${P.t - 4}" x2="${mx}" y2="${P.t + ih}"></line>
-    <text class="medlab" x="${Math.min(W - P.r - 50, mx + 5)}" y="${P.t + 4}">median ${fmt(s.median, 0)}</text>
-    <text x="${P.l}" y="${H - 10}">${fmt(s.min, 0)}</text>
-    <text x="${W - P.r}" y="${H - 10}" text-anchor="end">${fmt(s.max, 0)} ${esc(unit)}</text>
-  </svg>`;
-}
-
 function hbars(items, unit, label) {
   const rowH = 27, W = 560, P = { t: 6, r: 74, b: 20, l: 150 };
   const H = P.t + items.length * rowH + P.b;
@@ -2125,6 +2079,35 @@ function buildAnswer(question) {
 
 /* ── rendering an answer ────────────────────────────────── */
 let refSeq = [];
+
+/* A chart is drawn, not spelled out in a string, so the markup leaves a hole
+   and the numbers wait here until the page exists to measure. Same shape as
+   the citation sequence above it: an index in an attribute, a lookup after. */
+let spreadSeq = [];
+
+function spreadHole(stats, alone) {
+  if (!stats || !(stats.values || []).length) return "";
+  spreadSeq.push(stats);
+  // alone: the card around it exists for the chart, so if there is no chart
+  // to draw the card goes too. Otherwise only the hole is taken out and the
+  // tiles and sources beside it stay.
+  return `<div class="spreadwrap" data-spread="${spreadSeq.length - 1}"${
+    alone ? ` data-spread-alone="1"` : ""}></div>`;
+}
+
+/* Called once the markup is in the document, because the drawing is built at
+   the width it is about to occupy. A distribution it refuses to draw - fewer
+   than four values, or every paper reporting the same number - takes its card
+   with it rather than leaving a heading over an empty box. */
+function drawSpreads(root) {
+  if (!root || !window.Spread) return;
+  for (const hole of root.querySelectorAll("[data-spread]")) {
+    const stats = spreadSeq[Number(hole.dataset.spread)];
+    let drew = null;
+    try { drew = stats ? Spread.draw(hole, stats) : null; } catch (e) { drew = null; }
+    if (!drew) (hole.dataset.spreadAlone ? hole.closest(".card") || hole : hole).remove();
+  }
+}
 function refFor(row) {
   let i = refSeq.findIndex((r) => r.kind === "e" && r.row.id === row.id);
   if (i < 0) { refSeq.push({ kind: "e", row }); i = refSeq.length - 1; }
@@ -2275,6 +2258,7 @@ function metricCard(s) {
 
 function renderAnswer(a) {
   refSeq = [];
+  spreadSeq = [];
   const blocks = [];
 
   if (a.kind === "refused") {
@@ -2321,6 +2305,8 @@ function renderAnswer(a) {
             <span>middle half</span></div>
           <div><b>${sig(s.min)}&ndash;${sig(s.max)}</b><u>${esc(f.unit)}</u>
             <span>full range, ${pr.papers} papers</span></div></div>
+        ${spreadHole({ ...s, unit: f.unit, label: f.label.toLowerCase(),
+                       flagged: pr.flagged })}
         ${pr.byApp.length >= 2 ? hbars(pr.byApp.map((g, i) => ({ name: g.name,
             value: g.median, n: g.n, p25: g.p25, p75: g.p75,
             q: i === 0 ? "q4" : i < 3 ? "q3" : "q2" })), f.unit,
@@ -2363,7 +2349,9 @@ function renderAnswer(a) {
       const pct = a.context.values.filter((v) => v <= (a.calc.inputs.capacity_mah_g || 0)).length
         / a.context.n * 100;
       blocks.push(`<div class="card"><h3>How that input compares with the library</h3>
-        ${histogram(a.context.values, "mAh/g", "specific capacity")}
+        ${spreadHole({ ...a.context, unit: "mAh/g", label: "specific capacity",
+          mark: a.calc.inputs.capacity_mah_g
+            ? { value: a.calc.inputs.capacity_mah_g, label: "yours" } : null }, true)}
         <p class="sub" style="margin:12px 0 0">Across the measurements of
           ${esc(subject(a.facets))}, the median is <b>${fmt(a.context.median, 0)} mAh/g</b>.
           ${a.calc.inputs.capacity_mah_g ? `Your ${fmt(a.calc.inputs.capacity_mah_g, 0)} mAh/g sits above
@@ -2430,7 +2418,8 @@ function renderAnswer(a) {
       <div class="big">${sig(s.median)}<u>${esc(f.unit)}</u></div>
       <div class="sub">across the measurements in the library
         &middot; middle half <b>${sig(s.p25)}&ndash;${sig(s.p75)}</b>
-        &middot; full range ${sig(s.min)}&ndash;${sig(s.max)} ${esc(f.unit)}</div></div>`);
+        &middot; full range ${sig(s.min)}&ndash;${sig(s.max)} ${esc(f.unit)}</div>
+      <div class="spreadwrap" data-spread="property"></div></div>`);
 
     const right = a.byApp.length >= 2
       ? `<div class="card"><h3>By what it was measured on</h3>
@@ -2450,12 +2439,8 @@ function renderAnswer(a) {
 
     blocks.push(`<div class="grid2">
       <div class="card"><h3>How the measurements are spread</h3>
-        ${histogram(trimTails(a.rows.map((r) => Number(r.value))), f.unit,
-                    `${f.label} distribution`)}
-        <p class="sub" style="margin:12px 0 0">Each bar counts measurements, not papers. A
-          property can span five orders of magnitude, so the highest and lowest 5% are left off
-          this chart to keep the rest readable &mdash; the full range is in the figure above, and
-          every measurement is under Measurements.</p></div>
+        ${spreadHole({ ...s, unit: f.unit, label: f.label.toLowerCase(),
+                       flagged: a.flagged }, true)}</div>
       ${right}</div>`);
 
     blocks.push(`<div class="srcs">${a.top.slice(0, 4)
@@ -2479,7 +2464,9 @@ function renderAnswer(a) {
         &middot; full range ${fmt(p.min, 0)}–${fmt(p.max, 0)} ${esc(p.unit)}</div></div>`);
     blocks.push(`<div class="grid2">
       <div class="card"><h3>How the measurements are spread</h3>
-        ${histogram(p.values, p.unit, p.label)}</div>
+        ${spreadHole({ values: p.values, min: p.min, max: p.max, median: p.median,
+                       p25: p.p25, p75: p.p75, unit: p.unit, label: p.label,
+                       flagged }, true)}</div>
       <div class="card"><h3>Conditions reported alongside</h3>
         <div class="metrics">${a.secondary.length ? a.secondary.map(metricCard).join("")
           : `<p class="sub" style="margin:0">These papers report no other conditions.</p>`}</div></div>
@@ -3037,6 +3024,7 @@ async function ask(question, opts = {}) {
     ${API ? `<button class="btn" data-live="${esc(question)}">Search live literature</button>`
           : ""}
     <span class="dim">${refs.length} source${refs.length === 1 ? "" : "s"}</span></div>`;
+  drawSpreads(out);
   animateBlocks(out);
   // The trail is a <details> now: it opens itself if anybody wants it.
 
