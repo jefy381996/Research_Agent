@@ -9,6 +9,7 @@ a comparison is scientifically fair.
 
 from __future__ import annotations
 
+import re
 import statistics
 from collections import defaultdict
 
@@ -126,6 +127,77 @@ def check_unit_sanity(row: dict) -> list[str]:
     return flags
 
 
+# Every way a paper writes "graphene", including the abbreviations it defines
+# once and then uses for the rest of the article. This list wants to be
+# generous rather than exact: it is used to decide that a sentence is NOT
+# about graphene, so a word missing from it costs a row, and a word too many
+# costs nothing but a check that stays quiet.
+#
+# The abbreviations are matched with case, and a bare "G" is not among them.
+# Case-insensitively, \bG\b matches the g in "F/g", "A g-1" and "m2/g", which
+# is most sentences in this library - so the first version of this check
+# believed almost every row was about graphene and quietly did nothing.
+GRAPHENE_WORDS = re.compile(r"graphe|graphit", re.I)
+# Matched with case, not preceded by a letter, and deliberately careless about
+# what follows: papers glue these to the rest of a material's name, and a
+# boundary on the right-hand side throws away Cu-GOH, RGOp and G-gPDA-CNT,
+# every one of which is graphene. Sparing a row that should have been caught
+# costs a check; catching a row that should have been spared costs a
+# measurement, so this leans the first way on purpose.
+GRAPHENE_ABBR = re.compile(
+    r"(?<![A-Za-z])(?:rGO|RGO|GO|GNP|GNS|GNR|GNF|FLG|LIG|GQD"
+    r"|EG|HG|GA|GF|GS|Gr|G(?=[-/]))")
+# GP is not in that list and must not be: it matches the GPa of every modulus
+# and strength in the library, which would make the check believe each of them
+# was about graphene.
+
+
+def _is_graphene(text: str) -> bool:
+    return bool(GRAPHENE_WORDS.search(text) or GRAPHENE_ABBR.search(text))
+
+
+# Materials a graphene corpus is full of papers about, which are not graphene.
+# A sentence that names one of these and no form of graphene is reporting that
+# material's number, whatever the row was filed under.
+RIVAL_WORDS = re.compile(
+    r"\bMXenes?\b|Ti\s?3\s?C\s?2|Ti\s?2\s?C\b"
+    r"|\bh-?BN\b|boron nitride"
+    r"|\bMoS\s?2|\bWS\s?2|\bWSe\s?2|\bMoSe\s?2|\bNbSe\s?2"
+    r"|\bCNTs?\b|carbon nanotube|\bSWCNT|\bMWCNT"
+    r"|g-?C\s?3\s?N\s?4|black phosphorus|\bphosphorene\b"
+    r"|\bMoO\s?3\b|\bV2O5\b", re.I)
+
+
+def check_subject(row: dict) -> list[str]:
+    """Check F: is the sentence about graphene, or about something else?
+
+    A library built by searching for graphene fills up with papers that
+    compare it against the other two-dimensional materials, and the
+    extractor files those comparisons under whatever the paper is about. A
+    verified row then reads "tensile strength of graphene = 167 MPa" from a
+    sentence that says Ti3C2Tx MXene, and that number sets a median it has
+    no business in.
+
+    The test is deliberately one-sided. It fires only when a rival material
+    is named and no form of graphene is named anywhere in the sentence, so
+    "composites with oriented hBN and Gr" is left alone. Read by hand over a
+    sample of fourteen, one was a graphene row - and that one was missing
+    only because the abbreviation "Gr" was not yet in the vocabulary above.
+
+    Plenty of true graphene sentences name no material at all - "the
+    as-prepared composite showed" - which is why absence of the word is not
+    the test on its own. Six in ten verified sentences never write it.
+    """
+    text = row.get("source_quote") or ""
+    if not text:
+        return []
+    rival = RIVAL_WORDS.search(text)
+    if not rival or _is_graphene(text):
+        return []
+    return [f"subject_is_not_graphene: the sentence reports"
+            f" {rival.group(0)}, and names no form of graphene"]
+
+
 def check_outliers(rows: list[dict]) -> dict[int, list[str]]:
     """Check D: values more than three sigma from their material-system group.
 
@@ -174,6 +246,7 @@ def assess(rows: list[dict]) -> list[dict]:
         flags += check_bounds(row)
         flags += check_consistency(row)
         flags += check_unit_sanity(row)
+        flags += check_subject(row)
         flags += outliers.get(idx, [])
         row["flags"] = flags
         if row.get("confidence") == "unverified":

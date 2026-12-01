@@ -1789,6 +1789,31 @@ function metricStats(rows, field) {
     ? { n: 1, min: v[0], max: v[0], median: v[0], p25: v[0], p75: v[0], values: v } : null);
 }
 
+/* What shape the sample was in when somebody measured it.
+
+   A suspended sheet and the same carbon stirred into an epoxy are not the
+   same measurement: thermal conductivity reads 213 W/mK as a sheet and 2.2
+   mixed into something, and one median over both is true of neither. The
+   library records which, so an answer can separate them instead of printing
+   an average of two different things. Named in words a reader can act on,
+   not in the words a database uses. */
+const FORM_LABEL = {
+  sheet: "as a single sheet",
+  film: "as a film or paper",
+  foam: "as a foam or aerogel",
+  composite: "mixed into something else",
+  unknown: "shape not stated",
+};
+/* Five is where a median starts meaning anything. Below it the group is a
+   handful of readings and is left out rather than printed as a figure. */
+const FORM_MIN = 5;
+
+function formGroups(rows) {
+  return groupBy(rows, "sample_form", "value", FORM_MIN)
+    .filter((g) => g.name !== "unknown")
+    .map((g) => ({ ...g, name: FORM_LABEL[g.name] || g.name }));
+}
+
 function groupBy(rows, key, field, minN = 3) {
   const m = new Map();
   rows.forEach((r) => {
@@ -1878,10 +1903,11 @@ function propertyAnswer(question, low, fam) {
   const stats = metricStats(used, "value");
   if (!stats) return null;
   const byApp = groupBy(used, "application", "value", 3).slice(0, 7);
+  const byForm = formGroups(used);
   const sorted = [...used].sort((a, b) => b.value - a.value);
   return {
     kind: "property", question, family: fam, application, material,
-    stats, byApp,
+    stats, byApp, byForm,
     rows: sorted,
     top: sorted.slice(0, 6),
     flagged: rows.length - verified.length,
@@ -2405,14 +2431,38 @@ function renderAnswer(a) {
   if (a.kind === "property") {
     const f = a.family, s = a.stats;
     const scope = a.application ? ` in ${a.application}s` : a.material ? ` for ${a.material}` : "";
+    /* One median over every shape of sample is true of none of them. Where
+       the library can tell them apart and they disagree by more than a
+       factor of three, the headline says so rather than making a reader
+       find it further down the page. */
+    const ends = a.byForm.length >= 2
+      ? [a.byForm[0], a.byForm[a.byForm.length - 1]] : null;
+    const split = ends && ends[0].median / Math.max(ends[1].median, 1e-12) > 3;
     blocks.push(`<div class="headline"><div class="lbl">median ${esc(f.label.toLowerCase())}${esc(scope)}</div>
       <div class="big">${sig(s.median)}<u>${esc(f.unit)}</u></div>
       <div class="sub">across the measurements in the library
         &middot; middle half <b>${sig(s.p25)}&ndash;${sig(s.p75)}</b>
         &middot; full range ${sig(s.min)}&ndash;${sig(s.max)} ${esc(f.unit)}</div>
+      ${split ? `<div class="sub warnline">That one figure is an average over
+        very different samples. Measured <b>${esc(ends[0].name)}</b> it is
+        <b>${sig(ends[0].median)} ${esc(f.unit)}</b>; <b>${esc(ends[1].name)}</b>
+        it is <b>${sig(ends[1].median)}</b>. Which one you want depends on what
+        you are building.</div>` : ""}
       <div class="spreadwrap" data-spread="property"></div></div>`);
 
-    const right = a.byApp.length >= 2
+    /* The shape of the sample before what it was built for: a sheet and a
+       composite differ by orders of magnitude, and an application only
+       differs because of which shapes it tends to use. */
+    const right = a.byForm.length >= 2
+      ? `<div class="card"><h3>What shape the sample was in</h3>
+          ${rangeHole(a.byForm.map((g) => ({ name: g.name, value: g.median,
+             n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
+             `${f.label} by the shape of the sample`, true)}
+          <p class="sub" style="margin:12px 0 0">Read from how each paper described its
+            own sample, so a paper that did not say sits in none of these rows. A single
+            suspended sheet and the same material in a polymer are both graphene and are
+            not the same measurement.</p></div>`
+      : a.byApp.length >= 2
       ? `<div class="card"><h3>By what it was measured on</h3>
           ${rangeHole(a.byApp.map((g) => ({ name: g.name, value: g.median,
              n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
@@ -2433,6 +2483,15 @@ function renderAnswer(a) {
         ${spreadHole({ ...s, unit: f.unit, label: f.label.toLowerCase(),
                        flagged: a.flagged }, true)}</div>
       ${right}</div>`);
+
+    if (a.byForm.length >= 2 && a.byApp.length >= 2) {
+      blocks.push(`<div class="card"><h3>By what it was measured on</h3>
+        ${rangeHole(a.byApp.map((g) => ({ name: g.name, value: g.median,
+           n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
+           `${f.label} by what it was measured on`, true)}
+        <p class="sub" style="margin:12px 0 0">A different question from the one above:
+          what the material was for, rather than what shape it was in.</p></div>`);
+    }
 
     blocks.push(`<div class="srcs">${a.top.slice(0, 4)
       .map((r) => propCard(r, refForProp(r))).join("")}</div>`);

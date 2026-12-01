@@ -178,6 +178,11 @@ CREATE TABLE IF NOT EXISTS properties (
     value_as_reported TEXT,
     material       TEXT,
     graphene_form  TEXT,
+    -- What shape the sample was in: sheet, film, foam, composite, unknown.
+    -- A suspended sheet and the same carbon in an epoxy are not the same
+    -- measurement, and pooling them produces a median true of neither.
+    -- See sample_form.py; it is an axis to group by, never a filter.
+    sample_form    TEXT,
     application    TEXT,
     source_quote   TEXT NOT NULL,
     source_section TEXT,
@@ -191,6 +196,7 @@ CREATE INDEX IF NOT EXISTS idx_prop_paper ON properties(openalex_id);
 CREATE INDEX IF NOT EXISTS idx_prop_key   ON properties(property_key);
 CREATE INDEX IF NOT EXISTS idx_prop_conf  ON properties(confidence);
 CREATE INDEX IF NOT EXISTS idx_prop_val   ON properties(property_key, value DESC);
+CREATE INDEX IF NOT EXISTS idx_prop_form  ON properties(property_key, sample_form);
 
 CREATE TABLE IF NOT EXISTS agent_cache (
     qhash       TEXT PRIMARY KEY,
@@ -347,6 +353,20 @@ def _migrate(conn):
         conn.execute("DROP TABLE evidence")
         conn.commit()
         print("migration: evidence table rebuilt for row_hash identity")
+
+    # sample_form is added in place rather than by rebuilding: unlike
+    # evidence, properties are expensive to re-extract, and the column is
+    # derived from text each row already holds, so label_forms.py can fill it
+    # at any time.
+    props = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='properties'"
+    ).fetchone()
+    if props:
+        have = {r[1] for r in conn.execute("PRAGMA table_info(properties)")}
+        if "sample_form" not in have:
+            conn.execute("ALTER TABLE properties ADD COLUMN sample_form TEXT")
+            conn.commit()
+            print("migration: properties gained sample_form; run label_forms.py")
 
 
 def log_run(conn, run_type, started_at, finished_at, added=0, updated=0, errors=None):
