@@ -21,6 +21,48 @@
 
   let root = null, orb = null, steps = null, caption = null, onStop = null;
   let raf = 0, reading = null, smoothed = 0;
+  let heldAt = 0, holding = false;
+
+  /* Holding the screen still.
+
+     touch-action and overflow:hidden stop the page scrolling, and on most
+     browsers that is the whole job. Safari on a phone is the exception: it
+     ignores touch-action for pinching, so the sheet could still be zoomed
+     into and dragged half off the screen - a fixed element is fixed to the
+     page, and a pinch moves the window over the page rather than the page
+     under the window, so the thing meant to fill the screen ends up beside
+     it instead.
+
+     These refuse the gesture itself, and only while a conversation is on
+     screen. Everywhere else pinch-zoom still works, which somebody reading
+     a table of measurements will want. */
+  function refuse(e) { if (holding) e.preventDefault(); }
+  function refuseTwoFingers(e) {
+    if (holding && e.touches && e.touches.length > 1) e.preventDefault();
+  }
+  const PINCH = ["gesturestart", "gesturechange", "gestureend"];
+
+  function hold(on) {
+    if (on === holding) return;
+    holding = on;
+    const doc = document.documentElement;
+    if (on) {
+      // Remembered because hiding the overflow sends the page to the top on
+      // some browsers, and coming back to the wrong place reads as the
+      // application having lost the answer.
+      heldAt = window.scrollY || window.pageYOffset || 0;
+      doc.classList.add("talking");
+      for (const ev of PINCH) {
+        document.addEventListener(ev, refuse, { passive: false });
+      }
+      document.addEventListener("touchmove", refuseTwoFingers, { passive: false });
+    } else {
+      doc.classList.remove("talking");
+      for (const ev of PINCH) document.removeEventListener(ev, refuse);
+      document.removeEventListener("touchmove", refuseTwoFingers);
+      window.scrollTo(0, heldAt);
+    }
+  }
 
   /* Fast to rise and slow to fall, because that is what a struck sheet
      does, and because a level that drops to nothing between syllables
@@ -81,7 +123,7 @@
       steps.innerHTML = "";
       caption.textContent = "";
       api.state("listening");
-      document.documentElement.classList.add("talking");
+      hold(true);
       return root;
     },
     close() {
@@ -90,7 +132,7 @@
       root.hidden = true;
       steps.innerHTML = "";
       caption.textContent = "";
-      document.documentElement.classList.remove("talking");
+      hold(false);
     },
     isOpen: () => !!root && !root.hidden,
     /* "listening" takes a function returning the microphone level. The
@@ -126,6 +168,7 @@
     },
     clearSteps() { if (steps) steps.innerHTML = ""; },
     level: () => smoothed,
+    isHolding: () => holding,
   };
 
   global.VStage = api;
