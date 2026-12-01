@@ -130,6 +130,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
     # swap back on the next failure and spend every retry arguing with
     # itself about what the parameter is called.
     renamed = False
+    unreasoned = False
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = requests.post(url, headers=headers, json=body, timeout=TIMEOUT)
@@ -148,6 +149,13 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                     and not renamed):
                 renamed = _swap_token_param(name, body, response.text)
                 if renamed:
+                    continue
+            # And a provider that has never heard of reasoning_effort. Drop
+            # it and try again rather than handing the reader a 400.
+            if (response.status_code == 400 and style == "openai"
+                    and not unreasoned):
+                unreasoned = _drop_reasoning(name, body, response.text)
+                if unreasoned:
                     continue
             if response.status_code == 429:
                 wait = float(response.headers.get("retry-after") or 2 * attempt)
@@ -183,6 +191,17 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
     raise LLMUnavailable(f"the model did not answer after {MAX_RETRIES} attempts. {last}")
 
 
+def _drop_reasoning(name: str, body: dict, said: str) -> bool:
+    """A provider that does not know this parameter. Stop sending it."""
+    if "reasoning_effort" not in (said or "").lower():
+        return False
+    if "reasoning_effort" not in body:
+        return False
+    _REASONING[name] = False
+    body.pop("reasoning_effort", None)
+    return True
+
+
 def _swap_token_param(name: str, body: dict, said: str) -> bool:
     """The provider objected to whichever name was used. Use the other one."""
     text = (said or "").lower()
@@ -206,6 +225,15 @@ def _swap_token_param(name: str, body: dict, said: str) -> bool:
 # shape and still wants the old name, so this cannot simply be swapped: it is
 # remembered per provider, and corrected the first time a provider objects.
 _TOKEN_PARAM: dict[str, str] = {}
+# Whether this provider is sent reasoning_effort at all. Only OpenAI by
+# default: its cheaper models refuse to call tools without it, and nobody
+# else has asked for it. Sending a parameter a provider has never heard of
+# to buy a fix it does not need is how a working path gets broken.
+_REASONING: dict[str, bool] = {}
+
+
+def _wants_reasoning(name: str) -> bool:
+    return _REASONING.get(name, name == "openai")
 
 
 def _token_param(name: str) -> str:
@@ -220,6 +248,15 @@ def _openai(spec, key, messages, tools, temperature, max_tokens):
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
+        # The cheaper models think before they answer, and on this endpoint
+        # thinking and calling tools are mutually exclusive: gpt-6-luna
+        # refuses outright with "Function tools with reasoning_effort are
+        # not supported ... set reasoning_effort to 'none'". This agent
+        # wants the tools, not the thinking - its job is to look things up
+        # and the looking up is what the tools do. Only sent when there are
+        # tools to call, and dropped if a provider has never heard of it.
+        if _wants_reasoning(provider_name()):
+            body["reasoning_effort"] = "none"
     return spec["url"], {"Authorization": f"Bearer {key}",
                          "Content-Type": "application/json"}, body
 
