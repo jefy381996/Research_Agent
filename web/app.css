@@ -1687,15 +1687,33 @@ html.working .heroorb{transform:scale(1.14);opacity:1}
    a tap anywhere on the empty space ends the conversation, and the button
    is in that empty space. Tapping where the microphone is does what
    tapping the microphone would have done. Escape and Stop do it too. */
+/* While a conversation is on screen, the screen holds still.
+   .talking is put on the page by the stage and had no rule at all, so the
+   page behind went on scrolling, rubber-banding and pinching: on a phone
+   the sheet could be dragged half off the screen and zoomed into, because
+   a fixed element is fixed to the page and a pinch moves the window over
+   the page rather than the page itself. Nothing here can be panned or
+   pinched for as long as somebody is talking; the rest of the application
+   keeps its zoom, which somebody reading a table of measurements needs. */
+html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
+  touch-action:none}
 .vstage{position:fixed;inset:0;z-index:90;--lvl:0;
+  touch-action:none;overscroll-behavior:contain;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   background:color-mix(in srgb,var(--bg) 72%,transparent);
   backdrop-filter:saturate(.9) blur(18px);
   -webkit-backdrop-filter:saturate(.9) blur(18px);
   animation:fade-in var(--t-slow) var(--e-out) both}
 .vstage[hidden]{display:none}
+/* The stop button is the one thing here that is meant to be pressed, so it
+   gets its taps back without getting the panning back with them. */
+.vstage-stop{touch-action:manipulation;-webkit-user-select:auto;user-select:auto}
 .vstage-in{position:absolute;inset:0;display:grid;
   grid-template-rows:auto auto auto auto;justify-items:center;align-content:center;
-  gap:24px;padding:32px;text-align:center}
+  gap:24px;text-align:center;
+  /* viewport-fit=cover means the notch and the home bar are ours to avoid */
+  padding:max(32px,env(safe-area-inset-top)) max(32px,env(safe-area-inset-right))
+          max(32px,env(safe-area-inset-bottom)) max(32px,env(safe-area-inset-left))}
 
 /* The structure itself, one box that never changes size - only what is done
    to it. Listening, the microphone has the size of it; working, it goes up
