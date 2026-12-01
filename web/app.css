@@ -1761,6 +1761,14 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
   .vstage-orb{transition:none}}
 
 
+/* The line that says the headline figure is an average over samples that
+   are not comparable. When it appears it is the most important sentence on
+   the page, so it gets a rule down its left edge and the brighter ink,
+   rather than being left to read as one more line of small print. */
+.headline .warnline{margin-top:12px;padding-left:12px;
+  border-left:2px solid var(--viz-flag);color:var(--ink-2);max-width:62ch}
+.headline .warnline b{color:var(--ink);font-weight:600}
+
 /* ---- what the literature reports, drawn --------------------------------
    One series, so no legend and one colour for every bar: the caption says
    what is plotted, and the height already says which bars are tall. Three

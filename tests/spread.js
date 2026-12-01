@@ -238,8 +238,11 @@ function labelsClear(info) {
     phone.on("pageerror", (e) => errors.push("touch: " + e.message));
     await ask(phone, ASKS[0].q);
     await phone.waitForTimeout(300);
-    const box = await phone.locator(".spread-hit").nth(8).boundingBox();
-    await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    // Scrolled to first: an answer grows and shrinks above this chart, so a
+    // tap at fixed coordinates lands on whatever is there instead.
+    const bar = phone.locator(".spread-hit").nth(8);
+    await bar.scrollIntoViewIfNeeded();
+    await bar.tap();
     await sleep(300);
     const tap = await phone.evaluate(() => {
       const tip = document.querySelector(".spread-tip");

@@ -99,6 +99,28 @@ jobs:
       - name: Read the measurements out of what arrived
         run: python extract_fulltext.py
 
+      # Two passes over what the night brought in, both of them vocabulary
+      # tests that need no model key and so can run here every night.
+      #
+      # The first asks which material each new sentence is actually about. A
+      # library built by searching for graphene fills up with papers
+      # comparing it against MXene, MoS2 and hBN, and the extractor files
+      # those comparisons under graphene; eleven per cent of the rows that
+      # answered questions were somebody else's number.
+      #
+      # The second records what shape each sample was in. A suspended sheet
+      # reads 625 W/mK and the same carbon in an epoxy reads 3.4, so one
+      # median over both is true of neither, and the application leads with
+      # the split rather than the average.
+      #
+      # Neither deletes a row or changes a value, so a night that gets one
+      # wrong costs a flag that recheck_subject.py --undo reverses.
+      - name: Flag the rows that are about a different material
+        run: python recheck_subject.py
+
+      - name: Record what shape each new sample was in
+        run: python label_forms.py --only-missing
+
       - name: Refuse to ship a library that lost rows
         env:
           WAS_EVIDENCE: ${{ steps.before.outputs.evidence }}

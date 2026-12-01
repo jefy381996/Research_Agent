@@ -239,6 +239,7 @@ def main():
     props = [dict(r) for r in conn.execute(
         """SELECT r.id, r.property_key, r.property_label, r.value, r.unit,
                   r.value_as_reported, r.material, r.graphene_form, r.application,
+                  r.sample_form,
                   r.confidence, r.flags, r.source_quote, r.openalex_id,
                   p.title, p.year, p.journal, p.doi
            FROM properties r JOIN papers p ON p.openalex_id = r.openalex_id
