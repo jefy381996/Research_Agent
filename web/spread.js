@@ -210,7 +210,8 @@
         + ` L${bx + barW - r} ${top}`
         + ` Q${bx + barW} ${top} ${bx + barW} ${top + r}`
         + ` L${bx + barW} ${base} Z`;
-      const bar = el("path", { d, class: "spread-bar", tabindex: "0" });
+      const bar = el("path", { d, class: "spread-bar", tabindex: "0",
+                               style: `--i:${marks.length}` });
       const from = sc.from(i / count), to = sc.from((i + 1) / count);
       bar.dataset.note = `${n0(bars[i])} measurement${bars[i] === 1 ? "" : "s"} between `
         + `${sig(from)} and ${sig(to)} ${unit}`;
@@ -386,13 +387,19 @@
     for (const m of marks) {
       m.g.addEventListener("pointerenter", () => show(m));
       m.g.addEventListener("pointerdown", () => show(m));
-      m.bar.addEventListener("focus", () => show(m));
-      m.bar.addEventListener("blur", hide);
+      // focusin rather than focus, because what carries the tab stop is the
+      // mark in one chart and the group around it in another, and this hears
+      // either of them.
+      m.g.addEventListener("focusin", () => show(m));
+      m.g.addEventListener("focusout", hide);
     }
     svg.addEventListener("pointerleave", (e) => {
       if (!e.pointerType || e.pointerType === "mouse" || e.pointerType === "pen") hide();
     });
   }
 
-  global.Spread = { draw, scaleFor };
+  /* The reading, the scale, the powers of ten, the collision pass and the
+     tooltip are shared with the comparison chart beside this one, so the two
+     agree about the axis rather than each inventing one. */
+  global.Spread = { draw, scaleFor, sig, decade, declutter, tipFor: wireHover };
 })(window);

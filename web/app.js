@@ -1748,26 +1748,6 @@ function tip(html, x, y) {
 }
 const untip = () => { if (tipEl) tipEl.hidden = true; };
 
-function hbars(items, unit, label) {
-  const rowH = 27, W = 560, P = { t: 6, r: 74, b: 20, l: 150 };
-  const H = P.t + items.length * rowH + P.b;
-  const max = Math.max(...items.map((i) => i.value), 1);
-  const iw = W - P.l - P.r;
-  let body = "";
-  items.forEach((it, i) => {
-    const y = P.t + i * rowH, bw = Math.max(2, (it.value / max) * iw);
-    body += `<g class="it" data-tip="${esc(`<b>${it.name}</b>median ${fmt(it.value, 1)} ${unit}`
-      + (it.n ? ` &middot; ${it.n} measurements` : "")
-      + (it.p25 !== undefined ? `<br>middle half ${fmt(it.p25, 0)}&ndash;${fmt(it.p75, 0)}` : ""))}">
-      <text class="lab" x="${P.l - 10}" y="${y + 14}" text-anchor="end">${esc(it.name)}</text>
-      <rect class="bar ${it.q || "q3"}" x="${P.l}" y="${y + 5}" width="${bw}" height="11" rx="3"></rect>
-      <text class="val" x="${P.l + bw + 7}" y="${y + 14}">${fmt(it.value, it.value < 10 ? 2 : 0)}</text>
-      <rect class="hit" x="0" y="${y}" width="${W}" height="${rowH}"></rect></g>`;
-  });
-  return `<svg class="chart h" viewBox="0 0 ${W} ${H}" role="img"
-    aria-label="${esc(label)}">${body}</svg>`;
-}
-
 function trendline(points, unit, label) {
   const W = 560, H = 160, P = { t: 14, r: 16, b: 28, l: 44 };
   const iw = W - P.l - P.r, ih = H - P.t - P.b;
@@ -2085,14 +2065,25 @@ let refSeq = [];
    the citation sequence above it: an index in an attribute, a lookup after. */
 let spreadSeq = [];
 
-function spreadHole(stats, alone) {
-  if (!stats || !(stats.values || []).length) return "";
-  spreadSeq.push(stats);
+function hole(kind, stats, alone) {
+  spreadSeq.push({ kind, stats });
   // alone: the card around it exists for the chart, so if there is no chart
   // to draw the card goes too. Otherwise only the hole is taken out and the
   // tiles and sources beside it stay.
   return `<div class="spreadwrap" data-spread="${spreadSeq.length - 1}"${
     alone ? ` data-spread-alone="1"` : ""}></div>`;
+}
+
+/* The distribution of one measurement. */
+function spreadHole(stats, alone) {
+  if (!stats || !(stats.values || []).length) return "";
+  return hole("spread", stats, alone);
+}
+
+/* Several groups set against each other. */
+function rangeHole(items, unit, label, alone) {
+  if (!items || items.length < 2) return "";
+  return hole("ranges", { items, unit, label }, alone);
 }
 
 /* Called once the markup is in the document, because the drawing is built at
@@ -2101,11 +2092,12 @@ function spreadHole(stats, alone) {
    with it rather than leaving a heading over an empty box. */
 function drawSpreads(root) {
   if (!root || !window.Spread) return;
-  for (const hole of root.querySelectorAll("[data-spread]")) {
-    const stats = spreadSeq[Number(hole.dataset.spread)];
+  for (const slot of root.querySelectorAll("[data-spread]")) {
+    const want = spreadSeq[Number(slot.dataset.spread)];
+    const paint = want && (want.kind === "ranges" ? window.Ranges && Ranges.draw : Spread.draw);
     let drew = null;
-    try { drew = stats ? Spread.draw(hole, stats) : null; } catch (e) { drew = null; }
-    if (!drew) (hole.dataset.spreadAlone ? hole.closest(".card") || hole : hole).remove();
+    try { drew = paint ? paint(slot, want.stats) : null; } catch (e) { drew = null; }
+    if (!drew) (slot.dataset.spreadAlone ? slot.closest(".card") || slot : slot).remove();
   }
 }
 function refFor(row) {
@@ -2307,10 +2299,9 @@ function renderAnswer(a) {
             <span>full range, ${pr.papers} papers</span></div></div>
         ${spreadHole({ ...s, unit: f.unit, label: f.label.toLowerCase(),
                        flagged: pr.flagged })}
-        ${pr.byApp.length >= 2 ? hbars(pr.byApp.map((g, i) => ({ name: g.name,
-            value: g.median, n: g.n, p25: g.p25, p75: g.p75,
-            q: i === 0 ? "q4" : i < 3 ? "q3" : "q2" })), f.unit,
-            `Median ${f.label} by application`) : ""}
+        ${rangeHole(pr.byApp.map((g) => ({ name: g.name, value: g.median,
+            n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
+            `${f.label} by what it was measured on`)}
         <div class="srcs" style="margin-top:14px">${pr.top.slice(0, 3)
           .map((r) => propCard(r, refForProp(r))).join("")}</div>
         <p class="sub" style="margin:12px 0 0">Measured on very different things. A suspended
@@ -2376,16 +2367,16 @@ function renderAnswer(a) {
 
   if (a.kind === "comparison") {
     const items = a.groups.map((g, i) => ({ name: g.name, value: g.median, n: g.n,
-      p25: g.p25, p75: g.p75, q: i === 0 ? "q4" : i < 3 ? "q3" : "q2" }));
+      p25: g.p25, p75: g.p75, highlight: i === 0 }));
     const best = a.groups[0];
     blocks.push(`<div class="headline"><div class="lbl">highest median ${esc(a.label)}</div>
       <div class="big txt">${esc(best.name)}</div>
       <div class="sub"><b>${fmt(best.median, 1)} ${esc(a.unit)}</b> across ${best.n} measurements
         &middot; middle half ${fmt(best.p25, 0)}–${fmt(best.p75, 0)}</div></div>`);
     blocks.push(`<div class="card"><h3>Median ${esc(a.label)} by material system</h3>
-      ${hbars(items, a.unit, `Median ${a.label} by material system`)}
+      ${rangeHole(items, a.unit, `Median ${a.label} by material system`, true)}
       <p class="sub" style="margin:12px 0 0">Only systems with three or more measurements are
-        shown. Medians hide spread — hover any bar for its middle half.</p></div>`);
+        shown.</p></div>`);
     const cites = a.groups.slice(0, 4).flatMap((g) =>
       topRows(a.rows.filter((r) => r.material_system === g.name), a.field, 1));
     blocks.push(`<div class="srcs">${cites.map((r) => srcCard(r, refFor(r))).join("")}</div>`);
@@ -2423,9 +2414,9 @@ function renderAnswer(a) {
 
     const right = a.byApp.length >= 2
       ? `<div class="card"><h3>By what it was measured on</h3>
-          ${hbars(a.byApp.map((g, i) => ({ name: g.name, value: g.median, n: g.n,
-             p25: g.p25, p75: g.p75, q: i === 0 ? "q4" : i < 3 ? "q3" : "q2" })),
-             f.unit, `Median ${f.label} by application`)}
+          ${rangeHole(a.byApp.map((g) => ({ name: g.name, value: g.median,
+             n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
+             `${f.label} by what it was measured on`, true)}
           <p class="sub" style="margin:12px 0 0">A single suspended sheet and the same material
             in a polymer sit orders of magnitude apart. Group before comparing.</p></div>`
       : `<div class="card"><h3>The highest reported</h3>
@@ -2475,10 +2466,11 @@ function renderAnswer(a) {
       const here = subject(a.facets);
       const items = a.siblings.map((g) => ({ name: g.name, value: g.median, n: g.n,
         p25: g.p25, p75: g.p75,
-        q: (a.facets.partner && g.name.toLowerCase().includes(String(a.facets.partner).toLowerCase())) ? "q4" : "q2" }));
+        highlight: !!(a.facets.partner
+          && g.name.toLowerCase().includes(String(a.facets.partner).toLowerCase())) }));
       blocks.push(`<div class="card"><h3>Set against other material systems</h3>
-        ${hbars(items, p.unit, `Median ${p.label} across material systems`)}
-        <p class="sub" style="margin:12px 0 0">Highlighted bars are the systems matching
+        ${rangeHole(items, p.unit, `Median ${p.label} across material systems`, true)}
+        <p class="sub" style="margin:12px 0 0">The lit rows are the systems matching
           ${esc(here)}.</p></div>`);
     }
   } else {
