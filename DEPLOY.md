@@ -40,17 +40,33 @@ give it a key, and the interface says so rather than failing silently.
 **Read this before the demo.** Groq's free tier allows 8,000 tokens a minute.
 The agent sends the question, its thirteen tool descriptions and the rows the
 tools return, so a single real question goes past that and comes back as a 413.
-Agent mode needs Groq's paid tier — their developer tier starts around $20 and
-is far above what a demo uses. Instant mode stays free and unlimited either
-way. If you would rather not pay yet, run the demo in Instant mode and show
-Agent mode from the cached answers, which replay with no key at all.
+On screen that reads **"The agent could not be reached"**, for every question,
+which looks like the application is broken rather than the allowance being
+spent. It is the single most likely reason for that message.
+
+Two ways out. Groq's paid tier starts around $20. Or switch to OpenAI, which
+has no per-minute wall to speak of and is cheaper per question:
+
+| Variable | Value |
+|---|---|
+| `LLM_PROVIDER` | `openai` |
+| `OPENAI_API_KEY` | your key |
+
+That is the whole change. The default model becomes `gpt-6.1-terra` - about a
+dollar per million tokens in and five out, which works out near four pence a
+question. `gpt-6-luna` is a tenth of that again and worth trying once the
+agent is answering properly; set it with `LLM_MODEL`.
+
+Instant mode stays free and unlimited whatever you do. If you would rather not
+pay yet, run the demo in Instant mode and show Agent mode from the cached
+answers, which replay with no key at all.
 
 To use a different model later, change one variable:
 
 | Provider | `LLM_PROVIDER` | Key variable | Default model |
 |---|---|---|---|
 | Groq | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` |
-| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-6.1-terra` |
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
 | Google | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
 

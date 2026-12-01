@@ -49,7 +49,17 @@ PROVIDERS = {
     "openai": {
         "url": "https://api.openai.com/v1/chat/completions",
         "key_env": "OPENAI_API_KEY",
-        "default_model": "gpt-4o-mini",
+        # gpt-4o-mini, which this defaulted to, is retired - the provider's
+        # own price list marks it deprecated along with gpt-4o, gpt-4.1, the
+        # whole gpt-5 family and o3. Somebody setting LLM_PROVIDER=openai and
+        # a key, which is what the deploy notes tell them to do, would have
+        # got a dead model and no clue why.
+        # terra is the middle tier: a dollar per million tokens in, five out.
+        # Below it is "gpt-6-luna" at a tenth of that, which is worth trying
+        # once the agent is working - this is the one that is least likely to
+        # fumble a tool call, and the application being unreliable is the
+        # problem being solved here.
+        "default_model": "gpt-6.1-terra",
         "style": "openai",
     },
     "anthropic": {
