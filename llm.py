@@ -126,6 +126,10 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
     url, headers, body = builder(spec, key, messages, tools, temperature, max_tokens)
 
     last = ""
+    # The name swap below is worth exactly one attempt. Without this it can
+    # swap back on the next failure and spend every retry arguing with
+    # itself about what the parameter is called.
+    renamed = False
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = requests.post(url, headers=headers, json=body, timeout=TIMEOUT)
@@ -136,6 +140,15 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
                 return {"openai": _read_openai, "anthropic": _read_anthropic,
                         "gemini": _read_gemini}[style](response.json())
             last = f"HTTP {response.status_code}: {response.text[:220]}"
+            # "Unsupported parameter: 'max_tokens' ... use 'max_completion_
+            # tokens'", or the reverse from a provider that wants the old
+            # name. Swap, remember it for the rest of the run, and try again
+            # rather than handing the reader a 400.
+            if (response.status_code == 400 and style == "openai"
+                    and not renamed):
+                renamed = _swap_token_param(name, body, response.text)
+                if renamed:
+                    continue
             if response.status_code == 429:
                 wait = float(response.headers.get("retry-after") or 2 * attempt)
                 time.sleep(min(wait, RATE_WAIT_MAX))
@@ -170,11 +183,40 @@ def chat(messages: list[dict], tools: list[dict] | None = None,
     raise LLMUnavailable(f"the model did not answer after {MAX_RETRIES} attempts. {last}")
 
 
+def _swap_token_param(name: str, body: dict, said: str) -> bool:
+    """The provider objected to whichever name was used. Use the other one."""
+    text = (said or "").lower()
+    if "max_tokens" not in text and "max_completion_tokens" not in text:
+        return False
+    was = _token_param(name)
+    now = "max_tokens" if was == "max_completion_tokens" else "max_completion_tokens"
+    if was not in body:
+        return False
+    _TOKEN_PARAM[name] = now
+    body[now] = body.pop(was)
+    return True
+
+
 # ── request shapes ─────────────────────────────────────────────────────────
+
+# What the newer models call the ceiling on their own reply. OpenAI renamed
+# "max_tokens" to "max_completion_tokens" and the newer models refuse the old
+# name outright - a 400 saying so, on every request, which reads in the
+# application as the agent being unable to answer. Groq serves the same API
+# shape and still wants the old name, so this cannot simply be swapped: it is
+# remembered per provider, and corrected the first time a provider objects.
+_TOKEN_PARAM: dict[str, str] = {}
+
+
+def _token_param(name: str) -> str:
+    return _TOKEN_PARAM.get(name, "max_completion_tokens"
+                            if name == "openai" else "max_tokens")
+
 
 def _openai(spec, key, messages, tools, temperature, max_tokens):
     body: dict[str, Any] = {"model": model_name(), "messages": messages,
-                            "temperature": temperature, "max_tokens": max_tokens}
+                            "temperature": temperature}
+    body[_token_param(provider_name())] = max_tokens
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
