@@ -227,6 +227,17 @@ input[type=number]{font-family:var(--mono)}
   font:450 11px var(--mono);color:var(--ink-3);letter-spacing:.06em;text-transform:lowercase}
 .hero .badge i{width:26px;height:1px;background:var(--line-2)}
 
+/* The greeting. One line, true at the moment somebody arrives, revealed a
+   word at a time so the sentence assembles rather than appearing. Transform
+   and opacity only, on the same stagger everything else here uses, capped so
+   the last word is never far behind the first - and nothing moves at all for
+   anybody who asked for less motion, because the sentence is the point. */
+.greet{font:450 15px/1.4 var(--sans);color:var(--ink-2);margin:0 0 12px;
+  letter-spacing:.01em}
+.greet-w{display:inline-block;animation:greet-in var(--t-slow) var(--e-out) both;
+  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
+@keyframes greet-in{from{opacity:0;transform:translateY(6px)}}
+
 .statstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:28px;
   margin:40px auto 0;max-width:820px;text-align:left}
 .stat{background:none;border:0;border-top:1px solid var(--line);border-radius:0;
@@ -246,11 +257,38 @@ input[type=number]{font-family:var(--mono)}
 .thread{display:grid;gap:40px}
 .turn{display:grid;gap:20px;animation:rise var(--t-slow) var(--e-out) both}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}}
-.q{display:flex;gap:12px;align-items:flex-start}
-.q .av{width:26px;height:26px;border-radius:8px;flex:0 0 26px;margin-top:2px;
-  background:var(--surf-3);display:grid;place-items:center;font:600 11.5px var(--mono);
-  color:var(--ink-3)}
-.q .t{font:400 22px/1.38 var(--display);letter-spacing:-.008em;padding-top:2px}
+/* A turn reads as a conversation: what you asked on one side, what came
+   back on the other.
+
+   The question is a bubble on the right, where the thing a person typed
+   sits in every messaging application anybody has used. The answer is not a
+   bubble, and that is deliberate rather than unfinished - these replies
+   carry distributions, tables of measurements and panels of sources, and a
+   column narrow enough to read as a speech balloon is a column too narrow
+   to put a chart in. It takes the full width and carries a mark on the
+   left. Side and width do the telling apart; nothing has to be read. */
+.q{display:flex;justify-content:flex-end;margin-bottom:4px}
+.qbub{background:var(--surf-2);border:1px solid var(--line);
+  border-radius:var(--r-l) var(--r-l) var(--r-s) var(--r-l);
+  padding:12px 20px;max-width:min(58ch,86%);
+  font:450 16px/1.5 var(--sans);color:var(--ink);
+  overflow-wrap:anywhere;box-shadow:var(--sh-1)}
+
+/* The mark that says this side is the answer. A hexagon, because that is
+   what this application has been drawing since its first screen.
+
+   It sits in the flow rather than hanging off the left edge: pulled out by
+   a fixed offset it works on a desktop and is off the side of the screen on
+   a phone, where the column starts at the gutter and there is nothing to
+   the left of it. */
+/* Where the reply starts. A hairline across the column with the mark
+   sitting on it, so everything below belongs to this side of the
+   conversation - the folded audit trail and the agent's steps included,
+   which read as part of the question while the line was under them. */
+.areply{position:relative;height:1px;background:var(--line);margin:4px 0 0}
+.areply::before{content:"";position:absolute;left:0;top:-7px;
+  width:14px;height:14px;background:var(--viz);
+  clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
 
 /* The audit trail. It is the reason to trust the answer, so it stays - but
    it belongs beside the answer, folded, not in front of somebody who is

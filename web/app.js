@@ -3189,6 +3189,29 @@ function plainError(text) {
     .trim();
 }
 
+/* What you asked, set apart from what came back.
+ *
+ * A thread of research answers all set the same way reads as one long
+ * document, and a reader scrolling back up cannot find where their own
+ * question ended and the reply began. So the question is a bubble, sitting
+ * on the right, which is where the thing a person typed sits in every
+ * messaging application anybody has used.
+ *
+ * The answer does not get a bubble, and this is the one place the chat
+ * metaphor is refused on purpose: these replies carry charts, tables of
+ * measurements and panels of sources, and a column narrow enough to read as
+ * a speech balloon is a column too narrow to put a distribution in. It gets
+ * a mark on the left instead, and the full width it needs. Side and width
+ * carry the difference; nothing has to be read to see it.
+ */
+function youSaid(question) {
+  // The rule goes here rather than on the answer itself, because what sits
+  // between them - the folded audit trail, the agent's steps - belongs to
+  // the reply and read as part of the question when the line was below it.
+  return `<div class="q"><div class="qbub">${esc(question)}</div></div>`
+    + `<div class="areply" aria-hidden="true"></div>`;
+}
+
 function handoffBanner(from, why) {
   const to = from === "instant" ? "the agent"
            : from === "mine" ? "your own data" : "instant mode";
@@ -3212,7 +3235,7 @@ async function ask(question, opts = {}) {
   turn.className = "turn" + (opts.from ? " continued" : "");
   turn.innerHTML = (opts.from
       ? handoffBanner(opts.from, opts.why || "")
-      : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
+      : youSaid(question))
     + `<div class="research" aria-hidden="true"></div>
       <details class="trace"><summary class="trace-h">How it got there</summary>
       <div class="tl"></div></details>
@@ -3894,6 +3917,9 @@ async function loadData() {
     return;
   }
   hideSkel();
+  // Said once, after the library is up, so the first thing on screen is not
+  // a greeting over an empty page that then fills in underneath it.
+  if (window.Greeting) Greeting.mount($("hero"));
   // No figure describing the size of the library appears anywhere on screen.
   // The hero carried a strip of them and the title carried a count; both are
   // gone. The figures are still in the data, because the engine needs them,
@@ -4201,7 +4227,7 @@ async function askAgent(question, opts = {}) {
   turn.className = "turn" + (opts.from ? " continued" : "");
   turn.innerHTML = (opts.from
       ? handoffBanner(opts.from, opts.why || "")
-      : `<div class="q"><div class="av">You</div><div class="t">${esc(question)}</div></div>`)
+      : youSaid(question))
     + `<div class="research" aria-hidden="true"></div>
     <details class="steps" hidden><summary><span class="sdot live"></span>
       <span class="slabel">Thinking</span>
