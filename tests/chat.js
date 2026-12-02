@@ -1,0 +1,173 @@
+/* Does a turn read as a conversation, and is the greeting true?
+ *
+ * The thing worth testing about a chat layout is not that it has bubbles. It
+ * is that a reader scrolling back can tell, without reading a word, which
+ * side of the conversation they are looking at - so this measures geometry:
+ * the question sits against one edge and is narrower than the column, the
+ * answer takes the whole column and starts on the other side. Those two
+ * facts are what carry the difference, and a stylesheet change that quietly
+ * undoes either of them is invisible to every other test here.
+ *
+ * The answer is deliberately not a bubble. These replies carry
+ * distributions, tables of measurements and panels of sources, and a column
+ * narrow enough to read as a speech balloon is too narrow to put a chart in.
+ * So the test asserts the answer stays full width, which is a rule somebody
+ * tidying up would otherwise be free to break.
+ *
+ * On the greeting: the point is that it is true, not that it moves. It says
+ * what time it is where the reader is, so a fixed string would be a lie for
+ * three quarters of the day, and the hours are checked against what each one
+ * should produce. The motion is a transform and an opacity on the same
+ * stagger as everything else here, and it stops entirely for anybody who
+ * asked for less of it - checked, because that is a preference the whole
+ * stylesheet already honours and a hand-written animation is exactly where
+ * it gets forgotten.
+ *
+ * Run against a served instance:  node tests/chat.js [url]
+ */
+const { chromium, devices } = require("playwright");
+const URL = process.argv[2] || "http://127.0.0.1:8099/";
+
+let pass = 0, total = 0;
+const fails = [];
+function check(label, ok, detail) {
+  total += 1;
+  if (ok) { pass += 1; console.log("  PASS  " + label); }
+  else { console.log("  FAIL  " + label + (detail ? "  " + detail : ""));
+         fails.push(label + (detail ? " :: " + detail : "")); }
+}
+
+const ready = (page) => page.waitForFunction(
+  () => window.DATA && window.DATA.rows && window.DATA.rows.length > 0,
+  null, { timeout: 90000 });
+
+(async () => {
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  const errors = [];
+
+  /* ── the greeting says something true ─────────────────────────────── */
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
+
+    const hours = await page.evaluate(() =>
+      [0, 3, 7, 11, 13, 17, 19, 21, 23].map((h) => window.Greeting.partOfDay(h)));
+    check("it knows what time of day it is",
+      hours[0] === hours[1] && /late/i.test(hours[0])
+      && /morning/i.test(hours[2]) && /morning/i.test(hours[3])
+      && /afternoon/i.test(hours[4]) && /afternoon/i.test(hours[5])
+      && /evening/i.test(hours[6]) && /evening/i.test(hours[7])
+      && /late/i.test(hours[8]),
+      JSON.stringify(hours));
+
+    const greet = await page.evaluate(() => {
+      const el = document.querySelector(".greet");
+      if (!el) return null;
+      return { text: el.textContent.trim(),
+               words: el.querySelectorAll(".greet-w").length,
+               staggered: new Set([...el.querySelectorAll(".greet-w")]
+                 .map((w) => w.style.getPropertyValue("--i"))).size };
+    });
+    check("it is on the opening screen", !!greet && greet.text.length > 4,
+      greet ? greet.text : "no greeting");
+    check("and it arrives a word at a time",
+      !!greet && greet.words >= 2 && greet.staggered === greet.words,
+      JSON.stringify(greet));
+
+    /* No figure for how much is held here - the rule the opening screen and
+       the agent's progress lines already keep, and a greeting is exactly
+       where somebody would reach for one. */
+    check("it states no figure for how much is in the library",
+      !!greet && !/\b\d[\d,]{2,}\b|\bthousand\b|\bmillion\b/i.test(greet.text),
+      greet ? greet.text : "");
+
+    // It greets once. A greeting that replays is one you start waiting for.
+    await page.fill("#ask", "What is the thermal conductivity of graphene?");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1600);
+    check("and it is gone once there is something to read",
+      await page.evaluate(() => {
+        const el = document.querySelector(".greet");
+        return !el || !el.offsetParent;
+      }));
+    await page.close();
+  }
+
+  /* ── nothing moves for anybody who asked for less ─────────────────── */
+  {
+    const ctx = await browser.newContext({ reducedMotion: "reduce",
+      viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push("calm: " + e.message));
+    await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
+    const calm = await page.evaluate(() => {
+      const w = [...document.querySelectorAll(".greet-w")];
+      return { n: w.length,
+               anim: [...new Set(w.map((x) => getComputedStyle(x).animationName))],
+               shown: w.every((x) => Number(getComputedStyle(x).opacity) > 0.9) };
+    });
+    check("with motion off the greeting does not move", calm.anim.every((a) => a === "none"),
+      JSON.stringify(calm.anim));
+    check("but every word of it is still there", calm.n >= 2 && calm.shown,
+      JSON.stringify(calm));
+    await ctx.close();
+  }
+
+  /* ── the two sides of a turn, measured ────────────────────────────── */
+  for (const [name, opts] of [
+    ["desktop", { viewport: { width: 1280, height: 900 } }],
+    ["tablet", { viewport: { width: 768, height: 1024 } }],
+    ["phone", { ...devices["iPhone 13"] }],
+    ["small phone", { viewport: { width: 320, height: 568 }, isMobile: true,
+                      hasTouch: true, deviceScaleFactor: 2 }],
+  ]) {
+    const page = await browser.newPage(opts);
+    page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
+    await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
+    await page.fill("#ask", "What is the thermal conductivity of graphene?");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1800);
+
+    const m = await page.evaluate(() => {
+      const turn = document.querySelector(".turn");
+      const q = turn.querySelector(".qbub"), out = turn.querySelector(".out");
+      const mark = turn.querySelector(".areply");
+      const col = turn.getBoundingClientRect();
+      const qb = q.getBoundingClientRect(), ob = out.getBoundingClientRect();
+      return {
+        colW: col.width,
+        qRight: col.right - qb.right, qLeft: qb.left - col.left, qW: qb.width,
+        outLeft: ob.left - col.left, outW: ob.width,
+        mark: !!mark,
+        markOn: mark ? getComputedStyle(mark, "::before").width : "0px",
+        pageOverflow: document.documentElement.scrollWidth
+          > document.documentElement.clientWidth + 1,
+      };
+    });
+    const at = `${name}`;
+
+    check(`${at}: what you asked sits against the far edge`,
+      m.qRight < 2 && m.qLeft > m.colW * 0.08,
+      `right gap ${m.qRight.toFixed(0)}px, left gap ${m.qLeft.toFixed(0)}px`);
+    check(`${at}: and is narrower than the column, so the side reads`,
+      m.qW < m.colW * 0.92, `${m.qW.toFixed(0)} of ${m.colW.toFixed(0)}px`);
+    check(`${at}: the answer starts at the near edge and takes the whole width`,
+      m.outLeft < 2 && m.outW > m.colW * 0.98,
+      `left ${m.outLeft.toFixed(0)}px, ${m.outW.toFixed(0)} of ${m.colW.toFixed(0)}px`);
+    check(`${at}: the reply is marked where it starts`,
+      m.mark && parseFloat(m.markOn) > 6, `${m.markOn}`);
+    check(`${at}: nothing runs off the side of the screen`, !m.pageOverflow);
+    await page.close();
+  }
+
+  check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
+
+  console.log(`\nChat: ${pass}/${total}`);
+  if (fails.length) console.log("failed:\n  " + fails.join("\n  "));
+  await browser.close();
+  process.exit(fails.length ? 1 : 0);
+})();

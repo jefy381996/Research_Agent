@@ -39,6 +39,16 @@
 
   /* Asked out loud rather than read: one of these is spoken at the end of a
      voice answer, so they are phrased as something a person would say. */
+  /* Lowercased so a label reads inside a sentence, except for the words
+     that are acronyms: the first version offered "What is the emi shielding
+     effectiveness of graphene", and EMI is not a word. */
+  function sentenceCase(label) {
+    return String(label || "").split(/\s+/)
+      .map((w) => (w.length >= 2 && w === w.toUpperCase() && /[A-Z]/.test(w)
+        ? w : w.toLowerCase()))
+      .join(" ");
+  }
+
   function phrase(subject, kind) {
     switch (kind) {
       case "property": return `What is the ${subject} of graphene?`;
@@ -94,7 +104,7 @@
         // count said is work for nothing. tests/followups.js verifies every
         // suggestion independently, so if that stops being true it is caught
         // rather than assumed.
-        out.push({ q: phrase(f.label.toLowerCase(), "property"),
+        out.push({ q: phrase(sentenceCase(f.label), "property"),
                    why: "also measured here", sure: true });
         if (out.length >= 6) break;
       }
@@ -102,20 +112,20 @@
 
     if (a && a.kind === "property" && Array.isArray(a.byApp)) {
       for (const g of a.byApp.slice(0, 2)) {
-        out.push({ q: `${a.family.label.toLowerCase()} of graphene in ${g.name}`,
+        out.push({ q: `${sentenceCase(a.family.label)} of graphene in ${g.name}`,
                    why: "measured on one thing" });
       }
     }
 
     if (a && (a.kind === "quantitative" || a.kind === "comparison")) {
       const label = (a.primary && a.primary.label) || a.label || "specific capacity";
-      out.push({ q: `${label.toLowerCase()} by year`, why: "how it has moved" });
+      out.push({ q: `${sentenceCase(label)} by year`, why: "how it has moved" });
       if (a.kind === "comparison" && a.groups && a.groups[0]) {
-        out.push({ q: `${a.groups[0].name} ${label.toLowerCase()}`,
+        out.push({ q: `${a.groups[0].name} ${sentenceCase(label)}`,
                    why: "the leading system on its own" });
       }
       for (const f of families().slice(0, 2)) {
-        out.push({ q: phrase(f.label.toLowerCase(), "property"),
+        out.push({ q: phrase(sentenceCase(f.label), "property"),
                    why: "also measured here", sure: true });
       }
     }
@@ -124,7 +134,7 @@
       // A refusal, a passage answer, or anything else: offer the things the
       // library is actually full of, so the next question is not another miss.
       for (const f of families().slice(0, 4)) {
-        out.push({ q: phrase(f.label.toLowerCase(), "property"),
+        out.push({ q: phrase(sentenceCase(f.label), "property"),
                    why: "well covered here", sure: true });
       }
     }

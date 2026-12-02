@@ -328,6 +328,13 @@ def bundle():
         props = [dict(r) for r in conn.execute(
             """SELECT r.id, r.property_key, r.property_label, r.value, r.unit,
                       r.value_as_reported, r.material, r.graphene_form,
+                      -- What shape the sample was in. The interface groups by
+                      -- this, and it was added to build_demo.py and not here,
+                      -- so the deployed application - which loads this bundle
+                      -- rather than the static file - never received it and
+                      -- silently went on averaging a suspended sheet together
+                      -- with an epoxy.
+                      r.sample_form,
                       r.application, r.confidence, r.flags, r.source_quote,
                       p.title, p.year, p.journal, p.doi, r.openalex_id
                FROM properties r JOIN papers p ON p.openalex_id = r.openalex_id

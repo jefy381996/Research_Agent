@@ -58,6 +58,20 @@ const ASKED = [
   ["specific capacity of silicon anodes", null],
   ["capacity retention after 500 cycles", null],
   ["who discovered graphene", null],
+  /* The words people use rather than the three a developer thought of.
+     Every one of these came back with nothing the first time it was tried,
+     and "illustrate the layers" drew a lattice, because the rule for the
+     verb was tested before the rule for the subject. */
+  ["give me visual structure of graphene", "lattice"],
+  ["image of graphene", "lattice"],
+  ["sketch graphene", "lattice"],
+  ["can you draw graphene", "lattice"],
+  ["how is graphene arranged", "lattice"],
+  ["graphene atomic structure", "lattice"],
+  ["visualise graphene", "lattice"],
+  ["picture of graphene lattice", "lattice"],
+  ["illustrate the layers", "layers"],
+  ["graphene morphology", "forms"],
 ];
 
 (async () => {

@@ -405,18 +405,27 @@
      a drawing appears when somebody has asked for the thing it draws, and the
      cost of staying quiet is a missing picture, which is the cheap mistake. */
   const WANTS = [
-    // Plurals matter and the first version of this forgot them. \blayer\b
-    // does not match "layers", and \bform\b does not match "forms", which
-    // are the words somebody actually types; both questions drew nothing.
-    [/\b(?:structures?|lattices?|honeycombs?|hexagons?|unit cells?|bond lengths?)\b/i,
-     "lattice"],
-    [/\b(?:show|draw|picture|diagram|visuali[sz]e|illustrate)\b/i, "lattice"],
-    [/\bgraphene\b[^?.!]{0,30}\b(?:looks?|appears?)\s+like\b/i, "lattice"],
-    [/\b(?:what|which)\s+is\s+graphene\b/i, "lattice"],
+    /* Ordered by how specific the words are, not by how they were written
+       down. The subject comes before the verb: "illustrate the layers" is a
+       question about layers, and with the verb rule first it drew a lattice.
+
+       Plurals matter and the first version forgot them - \blayer\b does not
+       match "layers" and \bform\b does not match "forms", which are the
+       words somebody actually types, and both drew nothing at all. */
     [/\b(?:layers?|monolayers?|bilayers?|few[-\s]layer|graphite|thickness)\b/i,
      "layers"],
     [/\b(?:forms?|shapes?|morpholog\w*|aerogels?|foams?|composites?|films?|powders?)\b/i,
      "forms"],
+    [/\b(?:structures?|lattices?|honeycombs?|hexagons?|unit cells?|bond lengths?|arrangements?|arranged)\b/i,
+     "lattice"],
+    [/\bgraphene\b[^?.!]{0,30}\b(?:looks?|appears?)\s+like\b/i, "lattice"],
+    [/\b(?:what|which)\s+is\s+graphene\b/i, "lattice"],
+    /* Last, and only as a fallback: somebody who says "draw it" or "show me"
+       and nothing more specific is asking to see the material itself. The
+       words people actually use for that are wider than the three this
+       started with - image, sketch and render all drew nothing. */
+    [/\b(?:show|draw|drawing|picture|image|sketch|diagram|render|visuali[sz]e|visual|illustrate|illustration)\b/i,
+     "lattice"],
   ];
 
   function pick(question) {
