@@ -1811,7 +1811,7 @@ const FORM_MIN = 5;
 function formGroups(rows) {
   return groupBy(rows, "sample_form", "value", FORM_MIN)
     .filter((g) => g.name !== "unknown")
-    .map((g) => ({ ...g, name: FORM_LABEL[g.name] || g.name }));
+    .map((g) => ({ ...g, form: g.name, name: FORM_LABEL[g.name] || g.name }));
 }
 
 function groupBy(rows, key, field, minN = 3) {
@@ -2090,6 +2090,7 @@ let refSeq = [];
    and the numbers wait here until the page exists to measure. Same shape as
    the citation sequence above it: an index in an attribute, a lookup after. */
 let spreadSeq = [];
+let askedToSee = null, diagramPlaced = false;
 
 function hole(kind, stats, alone) {
   spreadSeq.push({ kind, stats });
@@ -2112,6 +2113,15 @@ function rangeHole(items, unit, label, alone) {
   return hole("ranges", { items, unit, label }, alone);
 }
 
+/* A picture of the material rather than of its numbers. Nothing is drawn
+   for a subject nobody has written a drawing for, so this returns an empty
+   string far more often than not, which is the intended behaviour. */
+function diagramHole(name, data, alone) {
+  if (!name || !window.Diagrams || !Diagrams.PLANS[name]) return "";
+  diagramPlaced = true;
+  return hole("diagram", { name, data }, alone);
+}
+
 /* Called once the markup is in the document, because the drawing is built at
    the width it is about to occupy. A distribution it refuses to draw - fewer
    than four values, or every paper reporting the same number - takes its card
@@ -2120,9 +2130,18 @@ function drawSpreads(root) {
   if (!root || !window.Spread) return;
   for (const slot of root.querySelectorAll("[data-spread]")) {
     const want = spreadSeq[Number(slot.dataset.spread)];
-    const paint = want && (want.kind === "ranges" ? window.Ranges && Ranges.draw : Spread.draw);
     let drew = null;
-    try { drew = paint ? paint(slot, want.stats) : null; } catch (e) { drew = null; }
+    try {
+      if (!want) drew = null;
+      else if (want.kind === "diagram") {
+        drew = window.Diagrams
+          && Diagrams.draw(slot, want.stats.name, want.stats.data);
+      } else if (want.kind === "ranges") {
+        drew = window.Ranges && Ranges.draw(slot, want.stats);
+      } else {
+        drew = Spread.draw(slot, want.stats);
+      }
+    } catch (e) { drew = null; }
     if (!drew) (slot.dataset.spreadAlone ? slot.closest(".card") || slot : slot).remove();
   }
 }
@@ -2274,9 +2293,29 @@ function metricCard(s) {
     <div class="mr">${fmt(s.min, 0)}–${fmt(s.max, 0)}</div></div>`;
 }
 
+/* Somebody who asks to be shown something is asking it of the question, not
+   of whichever shape of answer the question happens to produce. "What is the
+   structure of graphene" came back as prose, which was the one branch with
+   no drawing wired into it, so the picture that exists for exactly that
+   question did not appear. The drawing is appended here instead, after any
+   branch that wanted to place it somewhere particular has had its turn. */
 function renderAnswer(a) {
+  const out = renderAnswerBody(a);
+  if (askedToSee && !diagramPlaced) {
+    out.html += `<div class="card"><h3>What that looks like</h3>`
+      + diagramHole(askedToSee, null, true) + `</div>`;
+  }
+  return out;
+}
+
+function renderAnswerBody(a) {
   refSeq = [];
   spreadSeq = [];
+  diagramPlaced = false;
+  /* Set here, used by whichever branch below wants to place it itself. A
+     question that asks to be shown something gets the drawing for it where
+     one has been written, and nothing where one has not. */
+  askedToSee = (window.Diagrams && Diagrams.pick(a.question)) || null;
   const blocks = [];
 
   if (a.kind === "refused") {
@@ -2313,6 +2352,16 @@ function renderAnswer(a) {
       <div class="src2">From ${esc(c.source === "wikipedia" ? "Wikipedia" : c.source || "an open source")},
         ${esc(c.licence || "")} \u00b7
         <a href="${esc(c.url)}" target="_blank" rel="noopener">read the full entry</a></div></div>`);
+
+    /* A definition of a thing nobody has seen is a definition they cannot
+       use. The drawing is chosen from what was asked and what the entry is
+       about, and there is none for most entries, which is correct: a
+       picture appears here only where one was written for this subject. */
+    const picture = Diagrams.pick(`${a.question} ${c.title} ${c.description || ""}`);
+    if (picture) {
+      blocks.push(`<div class="card"><h3>What that looks like</h3>
+        ${diagramHole(picture, { groups: [] }, true)}</div>`);
+    }
 
     if (a.property) {
       const pr = a.property, f = pr.family, s = pr.stats;
@@ -2483,6 +2532,12 @@ function renderAnswer(a) {
         ${spreadHole({ ...s, unit: f.unit, label: f.label.toLowerCase(),
                        flagged: a.flagged }, true)}</div>
       ${right}</div>`);
+
+    if (askedToSee === "forms" && a.byForm.length >= 2) {
+      blocks.push(`<div class="card"><h3>The same carbon, four ways</h3>
+        ${diagramHole("forms", { groups: a.byForm.map((g) => ({
+            form: g.form, median: sig(g.median), n: g.n, unit: f.unit })) }, true)}</div>`);
+    }
 
     if (a.byForm.length >= 2 && a.byApp.length >= 2) {
       blocks.push(`<div class="card"><h3>By what it was measured on</h3>
