@@ -186,7 +186,7 @@
     fig.appendChild(details);
 
     host.appendChild(fig);
-    if (global.Spread && Spread.declutter) Spread.declutter(svg);
+    if (global.Spread && Spread.declutter) Spread.declutter(svg, W);
     wire(fig, svg, rows);
     return fig;
   }
