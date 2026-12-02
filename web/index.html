@@ -71,13 +71,15 @@
 
   <section class="view askview" data-view="ask" aria-label="Ask">
     <div class="scroll" id="scroll"><div class="wrap">
+      <!-- The greeting is mounted above this at load, so the order on screen
+           is: hello, the mark, then what this is for. The paragraph that used
+           to close the hero listed eight application areas and three kinds of
+           source, which is a product sheet; what somebody needs before their
+           first question is one line, and the greeting says it. -->
       <div class="hero" id="hero">
-        <span class="badge"><i></i>Runs on its own data &mdash; nothing is sent anywhere</span>
-        <h1>Ask anything about graphene.<br>Every answer is traceable.</h1>
         <div class="heroorb" id="heroorb" aria-hidden="true"></div>
-        <p>Batteries, electronics, sensors, membranes, composites, biomedicine and more.
-           Definitions from open reference sources, measurements pulled out of
-           published papers, and calculations you can audit line by line.</p>
+        <h1>Ask anything about graphene.<br>Every answer is traceable.</h1>
+        <span class="badge"><i></i>Runs on its own data &mdash; nothing is sent anywhere</span>
       </div>
       <div class="acc" id="acc" hidden></div>
       <div class="thread" id="thread"></div>
