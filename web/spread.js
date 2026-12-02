@@ -293,7 +293,7 @@
     fig.appendChild(details);
 
     host.appendChild(fig);
-    declutter(svg);
+    declutter(svg, W);
     wireHover(fig, svg, marks);
     return fig;
   }
@@ -304,8 +304,26 @@
      convenience and is the one that can be spared. Measured once the drawing
      is in the page, because the width of a word is a fact about the font and
      the screen, not something to estimate from its letter count. */
-  function declutter(svg) {
+  function declutter(svg, width) {
     const all = [...svg.querySelectorAll("text")];
+
+    /* First, nothing hangs off the edge. A label is centred on the thing it
+       names, so a median at one end of the axis puts half its words outside
+       the picture. The first version of this reserved a fixed fifty-four
+       pixels for it, which held until the words were "median 374 mAh/g" and
+       then did not. The width of a word is a fact about the font and the
+       screen, so it is measured rather than guessed at, and the label is
+       nudged back inside by exactly what hangs out. */
+    if (width) {
+      for (const t of all) {
+        const b = box(t);
+        if (!b) continue;
+        const x = Number(t.getAttribute("x")) || 0;
+        if (b.x < 0) t.setAttribute("x", x - b.x);
+        else if (b.x + b.w > width) t.setAttribute("x", x - (b.x + b.w - width));
+      }
+    }
+
     const kept = all.filter((t) => !t.dataset.optional).map(box);
     for (const t of all) {
       if (!t.dataset.optional) continue;

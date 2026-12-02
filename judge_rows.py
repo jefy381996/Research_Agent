@@ -463,8 +463,19 @@ def main():
         if args.demote and not args.dry_run:
             n = 0
             for r, _ in refused:
-                flags = (r["flags"] or "").strip("[]").strip()
-                joined = ";".join(x for x in [flags, REFUSED_FLAG] if x)
+                # evidence stores this column as a JSON array and properties
+                # as a semicolon-joined string. Writing one into the other
+                # stops build_demo.py at json.loads, so each keeps its own.
+                had = r["flags"] or ""
+                if had.strip().startswith("["):
+                    try:
+                        parts = [str(x) for x in json.loads(had)]
+                    except ValueError:
+                        parts = [p for p in re.split(r";\s*", had.strip("[]")) if p]
+                    joined = json.dumps(parts + [REFUSED_FLAG])
+                else:
+                    parts = [p for p in re.split(r";\s*", had.strip()) if p]
+                    joined = ";".join(parts + [REFUSED_FLAG])
                 conn.execute(
                     f"UPDATE {kind} SET confidence='flagged', flags=?"
                     f" WHERE row_hash=?", (joined, r["row_hash"]))
