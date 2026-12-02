@@ -28,6 +28,23 @@
 const { chromium, devices } = require("playwright");
 const URL = process.argv[2] || "http://127.0.0.1:8099/";
 
+/* The browser's ears and mouth, stubbed, so a conversation can be started
+   without a microphone and what it says out loud can be read back. */
+const FAKE = () => {
+  window.SpeechRecognition = class {
+    start() { if (this.onstart) this.onstart(); }
+    stop() {} abort() {}
+  };
+  window.__synth = { spoken: [] };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+    getVoices: () => [],
+    speak(u) { window.__synth.spoken.push(u.text); if (u.onstart) u.onstart(); },
+    cancel() {},
+  } });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", { configurable: true,
+    value: class { constructor(t) { this.text = t; } } });
+};
+
 let pass = 0, total = 0;
 const fails = [];
 function check(label, ok, detail) {
@@ -66,6 +83,8 @@ const ready = (page) => page.waitForFunction(
       const el = document.querySelector(".greet");
       if (!el) return null;
       return { text: el.textContent.trim(),
+               hello: (el.querySelector(".greet-hello") || {}).textContent || "",
+               said: (el.querySelector(".greet-said") || {}).textContent || "",
                words: el.querySelectorAll(".greet-w").length,
                staggered: new Set([...el.querySelectorAll(".greet-w")]
                  .map((w) => w.style.getPropertyValue("--i"))).size };
@@ -79,6 +98,44 @@ const ready = (page) => page.waitForFunction(
     /* No figure for how much is held here - the rule the opening screen and
        the agent's progress lines already keep, and a greeting is exactly
        where somebody would reach for one. */
+    check("it says two things, not one",
+      !!greet && greet.hello.length > 4 && greet.said.length > 20,
+      greet ? `${greet.hello} / ${greet.said}` : "");
+
+    /* The second line is drawn from a set, so a second visit is not the
+       first visit again - and every line in it is a claim this application
+       then keeps, which is the only reason any of them is allowed here. */
+    const varied = await page.evaluate(() => {
+      const seen = new Set();
+      for (let i = 0; i < 24; i++) seen.add(window.Greeting.lines().said);
+      return { seen: seen.size, all: window.Greeting.LINES.length };
+    });
+    check("and the second line is not the same one every time",
+      varied.seen >= 3, `${varied.seen} of ${varied.all} across 24 loads`);
+    check("every line it can say is one this tool keeps to",
+      await page.evaluate(() => window.Greeting.LINES.every((l) =>
+        l.length > 24 && l.length < 90
+        && !/\b\d[\d,]{2,}\b|thousand|million|best|leading|powerful/i.test(l))),
+      "a line boasts, or quotes a size");
+
+    /* The hero reads hello, then the mark, then what this is for - and the
+       product-sheet paragraph that used to close it is gone. */
+    const hero = await page.evaluate(() => {
+      const h = document.getElementById("hero");
+      const top = (sel) => {
+        const el = h.querySelector(sel);
+        return el ? el.getBoundingClientRect().top : null;
+      };
+      return { greet: top(".greet"), orb: top(".heroorb"), h1: top("h1"),
+               stray: h.querySelectorAll(
+                 ":scope > p, :scope > div:not(.greet):not(.heroorb)").length };
+    });
+    check("the greeting sits above the mark and the headline below it",
+      hero.greet < hero.orb && hero.orb < hero.h1,
+      JSON.stringify(hero));
+    check("and nothing else is left on the opening screen", hero.stray === 0,
+      `${hero.stray} stray blocks`);
+
     check("it states no figure for how much is in the library",
       !!greet && !/\b\d[\d,]{2,}\b|\bthousand\b|\bmillion\b/i.test(greet.text),
       greet ? greet.text : "");
@@ -162,6 +219,40 @@ const ready = (page) => page.waitForFunction(
       m.mark && parseFloat(m.markOn) > 6, `${m.markOn}`);
     check(`${at}: nothing runs off the side of the screen`, !m.pageOverflow);
     await page.close();
+  }
+
+  /* ── out loud, when a conversation starts ─────────────────────────── */
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },
+      isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push("voice: " + e.message));
+    await page.addInitScript(FAKE);
+    await page.route("**/api/voice/status", (r) => r.fulfill({ status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ listen: false, speak: false,
+                             listen_model: "", speak_voice: "" }) }));
+    await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
+    await page.waitForTimeout(800);
+
+    const said = await page.evaluate(() => window.Greeting.spoken());
+    check("there is a greeting written for the ear, and it is one sentence",
+      /^(Good|You are|Working)/.test(said) && said.length < 110
+      && (said.match(/[.!?]/g) || []).length <= 3, said);
+    check("and it says the thing a person wants to know about a microphone",
+      /listening/i.test(said), said);
+
+    await page.click("#mic");
+    await page.waitForTimeout(1200);
+    const spoken = await page.evaluate(() => (window.__synth || {}).spoken || []);
+    check("pressing the microphone is answered out loud",
+      spoken.some((t) => /listening/i.test(t)),
+      JSON.stringify(spoken.slice(0, 2)));
+    check("and the conversation is greeted once, not every turn",
+      spoken.filter((t) => /ask me about graphene/i.test(t)).length <= 1,
+      JSON.stringify(spoken.slice(0, 3)));
+    await ctx.close();
   }
 
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
