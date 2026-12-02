@@ -627,7 +627,10 @@ async function askMine(question, why) {
    be clicked to see the sentence it came from, so the screen keeps that job. */
 
 let VOICE = { on: false, last: "", busy: false,
-              lastQuestion: "", pending: "" };
+              lastQuestion: "", pending: "",
+              // Said at the start of a conversation, not at the start of
+              // every turn in one.
+              greeted: false };
 
 /* What to say out loud. The screen can hold sixty cards; an ear cannot, so
    each kind of answer gets one or two sentences and the detail stays visible
@@ -1034,6 +1037,17 @@ function startVoice() {
           && (state === "listening" || state === "hearing") && !VStage.isOpen()) {
         // It is really listening now, so the conversation can take the screen.
         VStage.open(stopVoice);
+        /* And says hello, once, at the start of the conversation rather than
+           at the start of the page: the first thing anybody wants to know
+           about a microphone is whether it is on, and a sheet that appears
+           in silence does not answer that. Short, because an ear takes one
+           sentence and the person is waiting to speak, not to be briefed. */
+        if (!VOICE.greeted && window.Greeting) {
+          VOICE.greeted = true;
+          // Spoken only. The caption is set from the engine's state a few
+          // lines below and overwrites anything put there here.
+          voiceSay(Greeting.spoken());
+        }
       }
       if (window.VStage && VStage.isOpen()) {
         /* A progress line and an answer are the same state to the engine
@@ -1085,6 +1099,9 @@ function startVoice() {
 
 function stopVoice() {
   VOICE.on = false;
+  // So the next conversation is greeted too. It is the start of a
+  // conversation that is worth marking, and this ends one.
+  VOICE.greeted = false;
   Voice.stopListening();
   Voice.shutUp();
   markMic(false);
