@@ -699,7 +699,10 @@ function spokenAgentAnswer(text) {
     .replace(/^[-*]\s+/gm, "")
     .replace(/\s+/g, " ").trim();
   const sentences = plain.split(/(?<=[.!?])\s+/).filter(Boolean);
-  return sentences.slice(0, 2).join(" ") || "The answer is on screen.";
+  const said = sentences.slice(0, 2).join(" ") || "The answer is on screen.";
+  // The same offer the rules make. Out loud it is the only way a listener
+  // can be told there is more here, there being nothing to press.
+  return said + ((window.Followups && Followups.spoken(lastFollowups)) || "");
 }
 
 /* ── the phone layout ─────────────────────────────────── */
@@ -2418,10 +2421,16 @@ function renderAnswer(a) {
    asked anything. These come out of the answer in front of them. */
 function nextQuestions(a) {
   if (!window.Followups) return "";
-  const list = Followups.suggest(a, a.question,
+  lastFollowups = Followups.suggest(a, a.question,
     { verify: buildAnswer, drawn: diagramPlaced });
-  if (!list.length) return "";
-  lastFollowups = list;
+  return followupRow(lastFollowups);
+}
+
+/* One renderer for both paths. The agent writes its own markup and the rules
+   write theirs, and a row of suggestions built twice is a row that reads two
+   different ways by next month. */
+function followupRow(list) {
+  if (!list || !list.length) return "";
   return `<div class="nextq"><h4>You could ask next</h4>
     <div class="nextq-row">${list.map((f, i) => `
       <button class="nextq-b${f.draws ? " draws" : ""}" style="--i:${i}"
@@ -4120,6 +4129,50 @@ function agentRefs(text) {
   return { index, items };
 }
 
+/* The drawing and the suggestions, for an answer the agent wrote.
+ *
+ * This path builds its own markup from the agent's markdown and never goes
+ * near renderAnswer, so everything bolted onto renderAnswer - the picture of
+ * the structure, the questions to ask next - simply did not exist here. The
+ * deployed application answers in agent mode, which is to say that the two
+ * features most recently added to it were invisible to everybody using it.
+ *
+ * What is offered is worked out from the question rather than from the
+ * agent's prose: the same question is put through the rule engine, which is
+ * a couple of milliseconds and no network, and whatever that knows about the
+ * subject - which property, which applications - is what the suggestions are
+ * drawn from. Where it knows nothing, the generic branch offers what this
+ * library is full of, which is still better than nothing.
+ *
+ * Every suggestion is checked the same way it is everywhere else, and the
+ * drawing appears only where one has been written for the subject. */
+function agentExtras(question) {
+  if (!window.Followups && !window.Diagrams) return "";
+  let basis = { kind: "agent", question };
+  try {
+    const shadow = buildAnswer(question);
+    if (shadow && shadow.kind !== "refused") basis = shadow;
+  } catch (e) { /* the rules know nothing about it; the generic branch does */ }
+
+  let html = "";
+  diagramPlaced = false;
+  const picture = window.Diagrams && Diagrams.pick(question);
+  if (picture) {
+    html += `<div class="card"><h3>What that looks like</h3>`
+      + diagramHole(picture, basis.byForm && basis.byForm.length >= 2
+          ? { groups: basis.byForm.map((g) => ({ form: g.form, median: sig(g.median),
+              n: g.n, unit: basis.family && basis.family.unit })) } : null, true)
+      + `</div>`;
+  }
+  lastFollowups = [];
+  if (window.Followups) {
+    lastFollowups = Followups.suggest(basis, question,
+      { verify: buildAnswer, drawn: diagramPlaced });
+    html += followupRow(lastFollowups);
+  }
+  return html;
+}
+
 function agentSources(refs) {
   const known = refs.items.filter((i) => i.kind !== "unknown");
   if (!known.length) return "";
@@ -4291,6 +4344,11 @@ async function askAgent(question, opts = {}) {
           anim.live = false;
           anim.done();
           hush();                      // the wait is over before a word of it
+          /* Worked out before a word is spoken, because what is said out
+             loud ends with one of these and the list is built here. Said
+             first, it read out whatever had been suggested after the
+             previous question. */
+          const extras = agentExtras(question);
           voiceAfterAnswer(spokenAgentAnswer(ev.text));
           if (stage) { stage.classList.add("settled");
             setTimeout(() => stage.remove(), 700); }
@@ -4303,6 +4361,9 @@ async function askAgent(question, opts = {}) {
                 `<div class="figwrap"><img alt="Chart produced by the analysis"
                   src="data:image/png;base64,${f.png_base64}"></div>`).join("")
             + agentSources(refs)
+            // Before the footer, not after it: the drawing and the questions
+            // are part of the answer, and "3 steps, 4s" ends it.
+            + extras
             + `<div class="acts">
                  <button class="btn" data-save>Save to notebook</button>
                  ${ev.replayed ? `<span class="badge-v">Replayed, identical to before</span>` : ""}
@@ -4313,6 +4374,7 @@ async function askAgent(question, opts = {}) {
           label.textContent = `Worked for ${ev.seconds}s across ${ev.rounds} steps`;
           turn.querySelector(".sdot").classList.remove("live");
           turn.querySelector(".steps").open = false;
+          drawSpreads(out);
           animateBlocks(out);
           out.querySelector("[data-save]")?.addEventListener("click", (e) => {
             saveNote(question, out.innerText.slice(0, 900), refs.items.length);

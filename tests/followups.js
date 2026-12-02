@@ -181,6 +181,50 @@ const ABOUT_NO = ["thermal conductivity of graphene", "what is graphene",
   check("pressing a suggestion asks it", answered >= 2,
     `${answered} answers after pressing "${wanted}"`);
 
+  /* ── agent mode ────────────────────────────────────────────────────
+     The agent writes its own markup from its own markdown and never goes
+     near renderAnswer, so everything bolted onto renderAnswer was invisible
+     to it - and the deployed application answers in agent mode, which means
+     the two features most recently added to it reached nobody. The drawing
+     and the row are built by agentExtras, which is checked here without
+     needing a model key or the server: it takes a question and returns
+     markup. */
+  await page.goto(URL, { waitUntil: "networkidle" });
+  await page.waitForFunction(() => window.DATA && window.DATA.rows.length,
+    null, { timeout: 90000 });
+  const agent = await page.evaluate(() => {
+    const out = {};
+    for (const q of ["How does graphene improve thermal conductivity in composites?",
+                     "Compare silicon and tin graphene anodes on capacity.",
+                     "What is the structure of graphene?"]) {
+      const html = agentExtras(q);
+      out[q] = { row: /nextq-b/.test(html), draws: /data-spread/.test(html),
+                 chips: (html.match(/data-ask="/g) || []).length };
+    }
+    out.spoken = spokenAgentAnswer("Graphene raises the conductivity of a composite. "
+      + "Loading matters more than the grade.");
+    return out;
+  });
+  const noRow = Object.keys(agent).filter((k) => k !== "spoken" && !agent[k].row);
+  check("an agent answer offers somewhere to go next too", noRow.length === 0,
+    noRow.join(" | "));
+  check("and draws, where a drawing exists for what was asked",
+    agent["What is the structure of graphene?"].draws
+    && agent["How does graphene improve thermal conductivity in composites?"].draws,
+    JSON.stringify(agent["What is the structure of graphene?"]));
+  check("an agent answer says the offer out loud as well",
+    /You could also ask|If you would like to see it/.test(agent.spoken),
+    agent.spoken.slice(-80));
+
+  /* The shape of a sample is what the application groups by, and it reaches
+     the browser through the bundle the server builds - which is a different
+     query from the static file, and did not carry it. Every row on the
+     deployed application read "shape not stated", silently. */
+  const forms = await page.evaluate(() =>
+    (window.DATA.properties || []).filter((r) => r.sample_form).length);
+  check("the data carries what shape each sample was in", forms > 100,
+    `${forms} rows`);
+
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 
   console.log(`\nFollow-ups: ${pass}/${total}`);
