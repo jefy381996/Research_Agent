@@ -1769,6 +1769,59 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
   border-left:2px solid var(--viz-flag);color:var(--ink-2);max-width:62ch}
 .headline .warnline b{color:var(--ink);font-weight:600}
 
+/* ---- what to ask next --------------------------------------------------
+   Not the row of chips that used to sit on the opening screen: that one was
+   the application telling somebody what to want before they had asked
+   anything, and it was taken out for it. These sit at the end of an answer,
+   come out of that answer, and every one has been checked to answer. */
+.nextq{margin:28px 0 0;padding:20px 0 0;border-top:1px solid var(--line)}
+.nextq h4{font:600 12px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;
+  color:var(--ink-3);margin:0 0 12px}
+.nextq-row{display:flex;flex-wrap:wrap;gap:8px}
+.nextq-b{appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+  background:var(--surf);border:1px solid var(--line);border-radius:999px;
+  padding:8px 16px;font:450 13px var(--sans);color:var(--ink-2);text-align:left;
+  transition:color var(--t-fast) var(--e-out),border-color var(--t-fast) var(--e-out),
+    transform var(--t-fast) var(--e-out),background var(--t-fast) var(--e-out)}
+.nextq-b:hover,.nextq-b:focus-visible{color:var(--ink);border-color:var(--acc);
+  background:var(--surf-2);transform:translateY(-1px)}
+.nextq-b i{font-style:normal;font-size:11.5px;color:var(--ink-3)}
+.nextq-b:hover i{color:var(--ink-2)}
+/* the one that draws something carries a mark, so it is told apart by more
+   than its wording */
+.nextq-b.draws{border-color:var(--line-2)}
+.nextq-b .ic{width:14px;height:14px;flex:0 0 auto;color:var(--viz)}
+@media(max-width:640px){
+  .nextq-b{width:100%;justify-content:flex-start}
+  .nextq-b i{margin-left:auto}
+}
+@media(prefers-reduced-motion:reduce){.nextq-b{transition:none}}
+
+/* ---- the tool, asked about itself -------------------------------------
+   The first thing a lot of people type. It used to come back as a refusal,
+   which is a poor first impression for a tool whose argument is that it
+   refuses honestly. */
+.about{background:var(--surf);border:1px solid var(--line);
+  border-radius:var(--r-l);padding:var(--pad-panel);max-width:72ch}
+.about .k{font:450 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  color:var(--acc);margin:0 0 12px}
+.about h3{font:600 20px/1.4 var(--sans);color:var(--ink);margin:0 0 16px}
+.about h4{font:600 12px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;
+  color:var(--ink-3);margin:24px 0 12px}
+.about p{font:450 14px/1.65 var(--sans);color:var(--ink-2);margin:0 0 12px}
+.about ul.abt{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.about ul.abt li{font:450 14px/1.6 var(--sans);color:var(--ink-2);
+  padding-left:16px;position:relative}
+.about ul.abt li::before{content:"";position:absolute;left:0;top:9px;
+  width:5px;height:5px;border-radius:50%;background:var(--viz)}
+.about ul.abt li b{color:var(--ink);font-weight:600}
+/* the closing note ran straight into the last item of the list above it */
+.about ul.abt + p{margin-top:16px}
+@media(max-width:640px){
+  .about{padding:var(--pad-card)}
+  .about h3{font-size:17px}
+}
+
 /* ---- pictures of the material itself -----------------------------------
    The charts above draw what the literature reports; these draw the thing it
    reports about. Every one is written out by hand, so a question with no

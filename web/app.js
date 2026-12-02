@@ -634,48 +634,60 @@ let VOICE = { on: false, last: "", busy: false,
    rather than being read out. */
 function spokenAnswer(a) {
   const n = (v, d) => fmt(v, d === undefined ? 0 : d);
+  /* The suggestion is said at the end of whatever the answer was, in the
+     words that will fetch it if the listener says them back - which in voice
+     mode is the only way they can take it up, there being nothing to press. */
+  const next = (window.Followups && Followups.spoken(lastFollowups)) || "";
   switch (a.kind) {
+    case "about":
+      return "I answer questions about graphene from measurements read out of "
+        + "published papers, and I show you the sentence every figure came "
+        + "from. I can give you a property and the spread across everything "
+        + "published, separate a single sheet from the same carbon in a "
+        + "composite, compare material systems, and draw the structure. What "
+        + "I will not do is answer from outside this library: if the papers "
+        + "here do not cover your question, I say so." + next;
     case "concept": {
       const first = String(a.concept.summary || "").split(/(?<=[.!?])\s+/)[0] || "";
       const extra = a.property
         ? ` This library measures it at a median of ${sig(a.property.stats.median)} ${a.property.family.unit}, across ${a.property.stats.n} measurements.`
         : "";
-      return `${a.concept.title}. ${first}${extra}`;
+      return `${a.concept.title}. ${first}${extra}` + next;
     }
     case "property": {
       const s = a.stats, f = a.family;
       return `Across the measurements in the library, the median `
         + `${f.label.toLowerCase()} is ${sig(s.median)} ${f.unit}. `
-        + `Half of them fall between ${sig(s.p25)} and ${sig(s.p75)}.`;
+        + `Half of them fall between ${sig(s.p25)} and ${sig(s.p75)}.` + next;
     }
     case "quantitative": {
       if (!a.primary) return "I found matching measurements, but none of them state the figure you asked for.";
       const p = a.primary;
       return `Across the measurements, the median ${p.label.toLowerCase()} is `
         + `${n(p.median, p.median < 10 ? 2 : 0)} ${p.unit}, with half between `
-        + `${n(p.p25)} and ${n(p.p75)}.`;
+        + `${n(p.p25)} and ${n(p.p75)}.` + next;
     }
     case "comparison": {
       const best = a.groups[0];
       return `The highest median ${a.label.toLowerCase()} is ${best.name}, at `
-        + `${n(best.median, 1)} ${a.unit}, across ${best.n} measurements.`;
+        + `${n(best.median, 1)} ${a.unit}, across ${best.n} measurements.` + next;
     }
     case "trend": {
       const first = a.years[0], last = a.years[a.years.length - 1];
       const dir = last.median >= first.median ? "risen" : "fallen";
       return `The median ${a.label.toLowerCase()} has ${dir} from `
-        + `${n(first.median)} in ${first.name} to ${n(last.median)} ${a.unit} in ${last.name}.`;
+        + `${n(first.median)} in ${first.name} to ${n(last.median)} ${a.unit} in ${last.name}.` + next;
     }
     case "calculation":
       return `That comes to ${n(a.calc.result, 2)} ${a.calc.unit}. The formula `
-        + `and the inputs are on screen.`;
+        + `and the inputs are on screen.` + next;
     case "passages":
       return `I did not extract a figure for that, but ${a.passages.length} papers `
-        + `discuss it. They are quoted on screen.`;
+        + `discuss it. They are quoted on screen.` + next;
     case "refused":
-      return `I cannot answer that from this library. ${a.why || ""}`;
+      return `I cannot answer that from this library. ${a.why || ""}`.trim() + next;
     default:
-      return "The answer is on screen.";
+      return "The answer is on screen." + next;
   }
 }
 
@@ -1915,8 +1927,52 @@ function propertyAnswer(question, low, fam) {
   };
 }
 
+/* Asked about itself.
+ *
+ * "What are you", "what can you do", "how does this work" are among the
+ * first things anybody types into something they have not used, and every
+ * one of them used to come back as a refusal - the worst possible first
+ * impression for a tool whose argument is that it refuses honestly.
+ *
+ * What it says is what it does, in the order that matters to somebody
+ * deciding whether to trust it: what it answers from, what it will not do,
+ * and that every figure can be traced to the sentence it came from. It names
+ * no figure for how much is held here, because nothing on this screen does.
+ *
+ * It is deliberately hard to trigger by accident. "What are you measuring
+ * thermal conductivity on" is a question about thermal conductivity, and the
+ * first version of this answered it with an introduction - so a question
+ * that names a measurement is never about the tool. */
+const ABOUT = new RegExp([
+  "\\b(?:who|what)\\s+(?:are|r)\\s+(?:you|u)\\b",
+  "\\bwhat\\s+can\\s+you\\s+do\\b",
+  "\\bwhat\\s+(?:is|are)\\s+(?:this|your)\\b",
+  "\\bwhat\\s+do\\s+you\\s+do\\b",
+  "\\bhow\\s+(?:do|does)\\s+(?:you|this)\\s+work\\b",
+  "\\btell\\s+me\\s+about\\s+(?:you|yourself|this)\\b",
+  "\\bintroduce\\s+yourself\\b",
+  "\\bwhat\\s+are\\s+you\\s+for\\b",
+  "\\byour\\s+(?:name|purpose|job)\\b",
+  "^\\s*(?:help|about)\\s*[?!.]*\\s*$",
+].join("|"), "i");
+
 function buildAnswer(question) {
   const u = understand(question);
+
+  /* A question naming anything measurable is about that thing, not about
+     the tool: "what are you measuring thermal conductivity on" is a question
+     about thermal conductivity, and the first version of this gate missed it
+     because it checked the battery metrics and not the property families. */
+  if (ABOUT.test(String(question || "")) && !u.metrics.length
+      && !matchProperty(" " + String(question || "").toLowerCase() + " ")
+      && !/\bgraphene\b|\brGO\b|\bgraphene oxide\b/i.test(question)) {
+    // The same shape as every other answer. The first version returned only
+    // a kind, and the paths that run after an answer - escalation, the
+    // researcher's own data, the trail - all read facets and rows off it and
+    // threw before anything reached the screen.
+    return { kind: "about", question, facets: u.facets, metrics: [],
+             rows: [], wanted: "about" };
+  }
 
   if (u.blocked) return { kind: "refused", question, reason: u.blocked,
     why: "The library holds measurements reported in papers, not advice, prices or predictions." };
@@ -2091,6 +2147,9 @@ let refSeq = [];
    the citation sequence above it: an index in an attribute, a lookup after. */
 let spreadSeq = [];
 let askedToSee = null, diagramPlaced = false;
+/* Kept so the spoken answer can offer one of them out loud, in the same
+   words that will fetch it if the listener says them back. */
+let lastFollowups = [];
 
 function hole(kind, stats, alone) {
   spreadSeq.push({ kind, stats });
@@ -2299,16 +2358,89 @@ function metricCard(s) {
    no drawing wired into it, so the picture that exists for exactly that
    question did not appear. The drawing is appended here instead, after any
    branch that wanted to place it somewhere particular has had its turn. */
+/* The introduction, in the order somebody deciding whether to trust this
+   needs it: what it answers from, what it will not do, and that every figure
+   on screen can be opened to the sentence it was read out of. No count of
+   what is held here appears in it, because no count appears anywhere. */
+function aboutCard() {
+  return `<div class="about">
+    <div class="k">about this tool</div>
+    <h3>I answer questions about graphene from measurements read out of
+      published papers.</h3>
+    <p>Every figure I give you comes with the sentence it was taken from and a
+      link to the paper. You never have to take a number on trust, which is
+      the point: the useful thing about published measurements is not the
+      average, it is that you can go and check one.</p>
+    <h4>What I can do</h4>
+    <ul class="abt">
+      <li><b>Give you a property</b> &mdash; and the spread across everything
+        published, not a single number, because the field rarely agrees.</li>
+      <li><b>Separate samples that are not comparable</b> &mdash; a suspended
+        sheet and the same carbon stirred into a resin are both graphene and
+        sit orders of magnitude apart.</li>
+      <li><b>Compare material systems</b>, show how a figure has moved year by
+        year, and do battery arithmetic with the formula shown.</li>
+      <li><b>Draw the structure</b> where a drawing has been written for it.</li>
+      <li><b>Listen and answer out loud</b> &mdash; press the microphone.</li>
+    </ul>
+    <h4>What I will not do</h4>
+    <ul class="abt">
+      <li>Answer from outside this library. If the papers here do not cover
+        your question, I say so rather than inventing something.</li>
+      <li>Give advice, prices or predictions.</li>
+      <li>State a figure I cannot show you the source sentence for.</li>
+    </ul>
+    <p class="dim">Measurements that fail a check are kept and marked rather
+      than hidden, so you can see what I did not vouch for.</p>
+  </div>`;
+}
+
 function renderAnswer(a) {
+  // Cleared first: a stale list from the previous answer offered out loud
+  // would be a suggestion about somebody else's question.
+  lastFollowups = [];
   const out = renderAnswerBody(a);
   if (askedToSee && !diagramPlaced) {
     out.html += `<div class="card"><h3>What that looks like</h3>`
       + diagramHole(askedToSee, null, true) + `</div>`;
   }
+  out.html += nextQuestions(a);
   return out;
 }
 
+/* What to ask next. Every one of these has been put through the same path a
+   typed question takes and came back with an answer, so none of them is a
+   trap: a tool that proposes a question and then says "not in the library"
+   when you take it up has spent the credibility it was building.
+
+   This is not the row of chips that used to sit on the opening screen. That
+   one was the application telling somebody what to want before they had
+   asked anything. These come out of the answer in front of them. */
+function nextQuestions(a) {
+  if (!window.Followups) return "";
+  const list = Followups.suggest(a, a.question,
+    { verify: buildAnswer, drawn: diagramPlaced });
+  if (!list.length) return "";
+  lastFollowups = list;
+  return `<div class="nextq"><h4>You could ask next</h4>
+    <div class="nextq-row">${list.map((f, i) => `
+      <button class="nextq-b${f.draws ? " draws" : ""}" style="--i:${i}"
+        data-ask="${esc(f.q)}">
+        ${f.draws ? `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"
+            fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>` : ""}
+        <span>${esc(f.q)}</span>
+        ${f.why ? `<i>${esc(f.why)}</i>` : ""}</button>`).join("")}</div></div>`;
+}
+
 function renderAnswerBody(a) {
+  if (a.kind === "about") {
+    refSeq = [];
+    spreadSeq = [];
+    diagramPlaced = false;
+    askedToSee = null;
+    return { html: aboutCard(), refs: refSeq };
+  }
   refSeq = [];
   spreadSeq = [];
   diagramPlaced = false;
