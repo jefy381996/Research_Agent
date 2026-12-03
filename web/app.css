@@ -1893,6 +1893,9 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .about h4{font:600 12px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;
   color:var(--ink-3);margin:24px 0 12px}
 .about p{font:450 14px/1.65 var(--sans);color:var(--ink-2);margin:0 0 12px}
+/* .dim on its own loses to .about p, so the closing aside on every one of
+   these cards was reading at full strength. */
+.about p.dim{color:var(--ink-3)}
 .about ul.abt{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .about ul.abt li{font:450 14px/1.6 var(--sans);color:var(--ink-2);
   padding-left:16px;position:relative}
