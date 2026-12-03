@@ -235,6 +235,14 @@ input[type=number]{font-family:var(--mono)}
   font:450 11px var(--mono);color:var(--ink-3);letter-spacing:.06em;text-transform:lowercase}
 .hero .badge i{width:26px;height:1px;background:var(--line-2)}
 
+/* Said while the library is on its way, under the greeting rather than over
+   it, and only for as long as it is true. The line it replaces was inserted
+   above the hero with no styling at all, so the first thing on screen was
+   raw text and five empty elements, and the greeting and the mark waited
+   behind a twenty-five megabyte fetch to appear underneath it. */
+.loadline{text-align:center;margin:0;font:450 12.5px var(--sans);color:var(--ink-3);
+  animation:fade-in var(--t-slow) var(--e-out) both}
+
 /* The greeting, above the mark and the headline, and the first thing read.
    Two lines: what time it is, then one true thing about how this answers.
    A word at a time, transform and opacity only, on the stagger everything

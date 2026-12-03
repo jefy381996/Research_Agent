@@ -221,6 +221,67 @@ const ready = (page) => page.waitForFunction(
     await page.close();
   }
 
+  /* ── the screen does not wait for the library ─────────────────────── */
+  {
+    /* The greeting, the mark and the microphone read no measurement, and
+       all three used to sit behind a twenty-five megabyte fetch while an
+       unstyled line saying "loading the library" held the top of the
+       screen. Held back two seconds here, the way a slow link holds it
+       back: what matters is that the hero arrives long before the library
+       does, so the number that fails this test is a large one, not a
+       close one. */
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push("boot: " + e.message));
+    await page.route("**/data.json", async (r) => {
+      await new Promise((x) => setTimeout(x, 2000));
+      await r.continue();
+    });
+    await page.route("**/api/bundle", (r) => r.abort());
+
+    const t0 = Date.now();
+    await page.goto(URL, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => {
+      const g = document.querySelector(".greet");
+      return !!(g && g.offsetParent);
+    }, null, { timeout: 20000 });
+    const greetAt = Date.now() - t0;
+    await page.waitForFunction(() => !!document.querySelector("#heroorb svg"),
+      null, { timeout: 20000 });
+    const orbAt = Date.now() - t0;
+
+    check("the greeting does not wait for the library", greetAt < 1500,
+      `${greetAt}ms, with the library held back 2000ms`);
+    check("and neither does the mark", orbAt < 1500, `${orbAt}ms`);
+
+    const during = await page.evaluate(() => {
+      const n = document.querySelector(".loadline");
+      const h = document.getElementById("hero");
+      return { said: n ? n.textContent.trim() : null,
+               belowHero: n && h
+                 ? n.getBoundingClientRect().top > h.getBoundingClientRect().top : null,
+               coversHero: !!document.getElementById("skel") };
+    });
+    check("what it says while fetching sits under the greeting, not over it",
+      during.said && during.belowHero && !during.coversHero,
+      JSON.stringify(during));
+
+    /* A question typed before the library lands is held, not refused:
+       somebody who typed it has already waited once. */
+    await page.fill("#ask", "What is the thermal conductivity of graphene?");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(4500);
+    const answered = await page.evaluate(() => {
+      const out = [...document.querySelectorAll(".out")].pop();
+      return { text: out ? out.innerText.slice(0, 60) : "",
+               still: !!document.querySelector(".loadline") };
+    });
+    check("a question asked before it lands is answered, not refused",
+      /W\/mK|median/i.test(answered.text), answered.text || "(nothing)");
+    check("and the line goes once the library is in", !answered.still);
+    await ctx.close();
+  }
+
   /* ── out loud, when a conversation starts ─────────────────────────── */
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },

@@ -3294,6 +3294,9 @@ function handoverDone(turn, to) {
 
 async function ask(question, opts = {}) {
   if (busy || !question.trim()) return;
+  // A question typed before the library landed is held, not refused:
+  // somebody who typed it has already waited once.
+  if (READY) { try { await READY; } catch (e) { return; } }
   // Spoken follow-ups refer to whatever was asked last, including a question
   // that was typed rather than said.
   if (!opts.from) VOICE.lastQuestion = question;
@@ -4013,49 +4016,42 @@ async function loadData() {
   DATA = await fetch("data.json").then((r) => r.json());
 }
 
-(async function start() {
-  const scroll = $("scroll");
-  if (scroll) scroll.insertAdjacentHTML("afterbegin",
-    `<div class="skel" id="skel"><i class="a"></i><i class="b"></i><i class="c"></i>
-      <i class="d"></i><i class="e"></i>
-      <div class="skel-note">loading the library\u2026</div></div>`);
-  const hideSkel = () => { const el = $("skel"); if (el) el.remove(); };
-  try { await loadData(); }
-  catch (e) {
-    hideSkel();
-    $("thread").innerHTML = `<div class="refusal"><h3>The library could not be loaded</h3>
-      <p>Reload the page. If it keeps failing the data file is missing from the deployment.</p></div>`;
-    return;
-  }
-  hideSkel();
-  // Said once, after the library is up, so the first thing on screen is not
-  // a greeting over an empty page that then fills in underneath it.
-  if (window.Greeting) Greeting.mount($("hero"));
-  // No figure describing the size of the library appears anywhere on screen.
-  // The hero carried a strip of them and the title carried a count; both are
-  // gone. The figures are still in the data, because the engine needs them,
-  // and nothing reads them out.
-  document.title = "Graphene Research Agent";
+/* The library is ready, or is about to be. Anything that cannot answer
+   without it waits on this rather than on the page having finished
+   starting, because those stopped being the same moment. */
+let READY = null;
 
-  /* The opening screen used to offer six questions to pick from. It is a
-     research tool, not a quiz: somebody who came here has a question of
-     their own, and a row of suggestions in front of the box is the app
-     telling them what to want. The box is the whole offer. */
-  $("chips").addEventListener("click", (e) => { const b = e.target.closest("button");
-    if (b) (MODE === "agent" ? askAgent : ask)(b.dataset.q); });
-  paintAccuracy();
-  paintFacets(); head(); loadNotes(); probeAgent();
-  myLoad(); wireMine();
-  wireVoice();
-  wireMobile();
-  markNew();
-  // show() is only reached when somebody changes section, and the first
-  // screen is whichever one the markup leaves unhidden - so the dots that
-  // ship in the page have to be replaced here, once, at the start.
-  hexspinAll();
-  // Built now rather than when a conversation starts, so the bar is whole
-  // the instant it appears instead of filling in on its first frame.
-  membrane();
+/* Declared here and called from the foot of this file rather than run where
+   it sits.
+ *
+ * It used to be an expression invoked in place, half way down the module,
+ * and that was survivable only because the first thing it did was await a
+ * fetch - which yielded long enough for the rest of the file to finish
+ * evaluating. The moment the screen was built before the fetch rather than
+ * after it, probeAgent ran while `let AGENT`, declared further down, was
+ * still in its dead zone, and the page threw on load.
+ *
+ * Calling it at the end removes the whole class of that: everything this
+ * function touches exists by the time it runs. */
+async function start() {
+  /* Nothing on the opening screen needs the library.
+   *
+   * The greeting, the mark that spins, the microphone, the sections, the
+   * notebook - none of them reads a measurement, and every one of them used
+   * to sit behind a twenty-five megabyte fetch while an unstyled line of
+   * text saying "loading the library" occupied the top of the screen. On a
+   * slow connection the first thing a visitor saw was that line, for
+   * seconds, and the greeting and the mark only arrived once it left.
+   *
+   * So the screen is built first and the library is fetched underneath it.
+   * What waits is only what cannot be done without it: the figures in the
+   * sidebar, the accuracy panel, and answering a question - and a question
+   * typed before the library lands is held rather than refused, because
+   * somebody who typed it has already waited and should not be told to try
+   * again. */
+  document.title = "Graphene Research Agent";
+  if (window.Greeting) Greeting.mount($("hero"));
+
   /* The structure on the opening screen. One of them, always there, which
      is why it can come forward when a question is asked instead of
      something else appearing somewhere else. */
@@ -4063,15 +4059,60 @@ async function loadData() {
   if (orbHost && window.HexSpin && !orbHost.childElementCount) {
     orbHost.appendChild(HexSpin.make({ className: "live" }));
   }
+  // show() is only reached when somebody changes section, and the first
+  // screen is whichever one the markup leaves unhidden - so the dots that
+  // ship in the page have to be replaced here, once, at the start.
+  hexspinAll();
+  // Built now rather than when a conversation starts, so the bar is whole
+  // the instant it appears instead of filling in on its first frame.
+  membrane();
+
+  /* The opening screen used to offer six questions to pick from. It is a
+     research tool, not a quiz: somebody who came here has a question of
+     their own, and a row of suggestions in front of the box is the app
+     telling them what to want. The box is the whole offer. */
+  $("chips").addEventListener("click", (e) => { const b = e.target.closest("button");
+    if (b) (MODE === "agent" ? askAgent : ask)(b.dataset.q); });
+  loadNotes(); myLoad(); wireMine();
+  wireVoice(); wireMobile(); markNew(); probeAgent();
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();
   // The opening sequence is one-shot. Clearing the class once it has played
   // stops every later tab switch from replaying the whole arrival.
   setTimeout(() => document.documentElement.classList.remove("booting"), 2200);
+
+  /* Said quietly, under the greeting rather than over it, and only while it
+     is true. It sits where an answer would go, which is the one part of the
+     screen that really is waiting. */
+  const note = document.createElement("p");
+  note.className = "loadline";
+  note.textContent = "Fetching the library\u2026";
+  const thread = $("thread");
+  if (thread) thread.appendChild(note);
+
+  READY = loadData();
+  try { await READY; }
+  catch (e) {
+    note.remove();
+    $("thread").innerHTML = `<div class="refusal"><h3>The library could not be loaded</h3>
+      <p>Reload the page. If it keeps failing the data file is missing from the deployment.</p></div>`;
+    return;
+  }
+  note.remove();
+
+  // No figure describing the size of the library appears anywhere on screen.
+  // The hero carried a strip of them and the title carried a count; both are
+  // gone. The figures are still in the data, because the engine needs them,
+  // and nothing reads them out.
+  paintAccuracy();
+  paintFacets();
+  head();
   // Exposed so tests/scorecard_ui.js can drive the shipped engine directly.
+  // Set here rather than at the top: loadData replaces the binding, so an
+  // early assignment would hand everything the empty shape it starts as.
   window.DATA = DATA; window.build = build;
-})();
+}
 
 /* ═══════════════════ agent mode ═══════════════════
    The deterministic engine answers instantly and free. The agent plans for
@@ -4327,6 +4368,7 @@ function agentSources(refs) {
 }
 
 async function askAgent(question, opts = {}) {
+  if (READY) { try { await READY; } catch (e) { return; } }
   if (busy || !question.trim()) return;
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
@@ -4610,3 +4652,7 @@ async function askAgent(question, opts = {}) {
     $("ask").focus();
   }
 }
+
+/* Last line of the file, so every declaration above exists before anything
+   in here reaches for one. */
+start();
