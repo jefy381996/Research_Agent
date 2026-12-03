@@ -737,9 +737,10 @@ function spokenAnswer(a) {
         + `discuss it. They are quoted on screen.` + next;
     case "uses": {
       const three = a.groups.slice(0, 3).map((g) => g.name);
-      return `In this library graphene is measured mostly on ${three[0]}, `
+      return `The measurements in this library are concentrated on ${three[0]}, `
         + `${three[1]} and ${three[2]}, across ${a.groups.length} areas in all. `
-        + `The full list is on screen.` + next;
+        + `That is where the published work is, rather than a list of what `
+        + `graphene is sold for. The full list is on screen.` + next;
     }
     case "refused":
       return `I cannot answer that from this library. ${a.why || ""}`.trim() + next;
@@ -2569,12 +2570,17 @@ function renderAnswerBody(a) {
   }
 
   if (a.kind === "uses") {
-    const top = a.groups[0];
     const most = a.groups[0].n;
-    blocks.push(`<div class="headline"><div class="lbl">what graphene is measured on</div>
-      <div class="big txt">${esc(top.name)}</div>
-      <div class="sub">the most studied of <b>${a.groups.length}</b> areas this
-        library has measurements for &middot; across ${a.papers.toLocaleString("en-GB")} papers</div></div>`);
+    /* Framed as what it is. This is only ever on screen when there was no
+       agent to hand the question to, and leading it with "composite" as
+       though that answered "what is graphene used for" overstated it by a
+       mile: it is where published measurements are concentrated, which is a
+       fact about the literature rather than about the world. */
+    blocks.push(`<div class="headline"><div class="lbl">what this library has measurements for</div>
+      <div class="big">${a.groups.length}<u>areas</u></div>
+      <div class="sub">across ${a.papers.toLocaleString("en-GB")} papers &middot; this is
+        where the published measurements in here are concentrated, which is not the
+        same as a survey of what graphene is sold for</div></div>`);
 
     /* A plain ranked list with a proportional bar. Counts are zero-anchored
        quantities and a bar is the right mark for them - unlike the medians
@@ -3223,6 +3229,27 @@ function worthEscalating(a) {
     return a.reason === "is not covered by the stored papers"
         && mentionsDomain(a.question);
   }
+
+  /* Where the measurements are is not what the material is for.
+   *
+   * "What are the real world applications of graphene" was answered with a
+   * count of the column recording what each sample was measured on - twelve
+   * areas, composite at the top - and that is a true and useful thing that
+   * is not what was asked. Somebody asking about real world applications is
+   * asking about the world, not about which corner of it this corpus
+   * happens to cover, and leading with the word "composite" tells them
+   * close to nothing.
+   *
+   * Worse, answering it at all stopped the question going anywhere else.
+   * The agent has fifteen tools, this library among them, and can give the
+   * broad answer grounded in it; blocking that to print a column count is
+   * the same mistake as the dead-end card, made by something that looks
+   * more like an answer.
+   *
+   * So it hands over. Where there is no agent to hand to, the handover
+   * falls through and this is painted after all - which is the branch that
+   * already exists for exactly that - and it is framed as what it is. */
+  if (a.kind === "uses") return true;
 
   // Quoted passages are not an answer, whatever was asked. This branch exists
   // for when the rules found nothing to extract, and it says so on screen:
@@ -4697,6 +4724,11 @@ async function askAgent(question, opts = {}) {
           // With a fallback coming, do not also print the agent's own error
           // page - the answer below it is the thing the reader wants.
           if (!opts.from) { break; }
+          /* A run that ends here ends here: no answer is coming, so the
+             line above must stop saying it is looking. Left alone it read
+             "Looking further." over a page that had given up. */
+          const ho = turn.querySelector(".handover");
+          if (ho) ho.remove();
           if (ev.code === "no_model" && AGENT.replay) {
             out.innerHTML = `<div class="refusal"><h3>Not researched yet</h3>
               <p>This deployment replays questions the agent has already worked
