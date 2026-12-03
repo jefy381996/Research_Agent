@@ -1596,24 +1596,35 @@ html.booting .hero .badge i{transform-origin:left center;
 .turn{scroll-margin-top:18px}
 
 /* ═══════════ one engine handing a question to the other ═══════════
-   This replaces the question header on a handed-over turn: repeating the
-   question would read as a second question being asked, when it is the same
-   one being tried another way. */
-.handoff{display:flex;align-items:flex-start;gap:12px;margin:4px 0 20px;
-  padding:12px 16px;border-radius:var(--r-m);
-  border:1px dashed var(--line-2);background:var(--acc-soft);
-  font:450 13.5px/1.5 var(--sans);color:var(--ink-2);
-  animation:rise-in var(--t-slow) var(--e-out) both}
-.handoff b{color:var(--ink);font-weight:600}
-.handoff .hio{flex:0 0 auto;display:grid;place-items:center;
-  width:24px;height:24px;border-radius:7px;background:var(--surf-3);
-  color:var(--acc);margin-top:-2px}
-.handoff .hio .ic{width:14px;height:14px;stroke-width:1.9}
+   A line, inside the turn the question was asked in, and in the tense it is
+   happening in.
+
+   What was here was a panel at the head of a second turn - dashed border,
+   tinted fill, an icon in a rounded square - reading "Trying the agent
+   instead." It was written in the present tense and never changed, so a
+   thread that had finished answering still said it was trying. And the
+   attempt that failed was painted first as a full card, so one question
+   left three answer-shaped blocks down the page.
+
+   One turn now, and this is a line rather than a panel: it is a note about
+   what is happening to the answer, not a thing to read instead of one. */
+.handover{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;
+  font:450 12.5px/1.6 var(--sans);color:var(--ink-3);
+  animation:fade-in var(--t-slow) var(--e-out) both}
+.handover b{color:var(--ink-2);font-weight:600}
+/* A dot that is lit while it is working and quiet once it is not. */
+.handover .ho-i{flex:0 0 auto;width:7px;height:7px;margin-top:6px;border-radius:50%;
+  background:var(--acc)}
+.handover[data-done="1"]{color:var(--ink-3)}
+.handover[data-done="1"] .ho-i{background:var(--line-2)}
+.handover[data-done="0"] .ho-i{animation:ho-pulse 1.4s var(--e-out) infinite}
+@keyframes ho-pulse{50%{opacity:.35}}
 .turn.continued{margin-top:-6px}
-@media(max-width:640px){
-  .handoff{font-size:13px;padding:12px 12px;gap:8px}
+@media(max-width:640px){.handover{font-size:12px}}
+@media(prefers-reduced-motion:reduce){
+  .handover{animation:none}
+  .handover .ho-i{animation:none}
 }
-@media(prefers-reduced-motion:reduce){.handoff{animation:none}}
 
 /* ═══════════ a researcher's own data ═══════════ */
 .mdadd{border:1px solid var(--line);border-radius:var(--r-m);background:var(--surf);

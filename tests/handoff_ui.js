@@ -66,9 +66,18 @@ const SHAPES = [
 ];
 
 /* End to end, with the agent reachable. */
+/* A question is asked once, so a handed-over question is one turn, not two.
+   It used to open a second block headed "Trying the agent instead." - present
+   tense, never updated, and sitting under a full card painted for the attempt
+   that had just failed. Three answer-shaped blocks for one question, and the
+   thread still read as though it were trying after the answer had arrived.
+
+   So the turn count is one throughout, and what is checked is the line inside
+   it: that it appears when a handover happens, says nothing when one does
+   not, and reaches the past tense once there is an answer under it. */
 const FLOWS = [
   ["a near miss is handed to the agent", "instant",
-   "Why do silicon anodes crack during cycling?", 2, "Trying the agent instead"],
+   "Why do silicon anodes crack during cycling?", 1, "Researched further"],
   ["a good answer is left alone", "instant",
    "What capacity do silicon graphene anodes reach?", 1, null],
   ["an out-of-remit question is never handed over", "instant",
@@ -77,7 +86,7 @@ const FLOWS = [
   // to be whatever the server happened to be configured with, which is why
   // this one only passed on a deployment with no model key.
   ["the agent falls back when it cannot run", "agent",
-   "What is an anode?", 1, "Trying instant mode instead", false],
+   "What is an anode?", 1, "Answered from the library", false],
 ];
 
 async function run(page, mode, question, wait) {
@@ -87,11 +96,19 @@ async function run(page, mode, question, wait) {
   await page.fill("#ask", question);
   await page.click("#send");
   await sleep(wait);
-  return page.evaluate(() => [...document.querySelectorAll("#thread .turn")].map((t) => ({
-    continued: t.classList.contains("continued"),
-    handoff: (t.querySelector(".handoff")?.innerText || "").replace(/\s+/g, " ").trim(),
-    shown: !!t.querySelector(".defcard, .headline, .srcs, .prose, .refusal"),
-  })));
+  return page.evaluate(() => [...document.querySelectorAll("#thread .turn")].map((t) => {
+    const h = t.querySelector(".handover");
+    return {
+      handoff: h ? h.innerText.replace(/\s+/g, " ").trim() : "",
+      // "0" while it is working, "1" once there is an answer under it.
+      done: h ? h.dataset.done : null,
+      asked: !!t.querySelector(".qbub"),
+      shown: !!t.querySelector(".defcard, .headline, .srcs, .prose, .refusal"),
+      // The furniture of an answer: one set of it, under the answer that
+      // stands, and none at all on an attempt that was handed over.
+      acts: t.querySelectorAll(".acts").length,
+    };
+  }));
 }
 
 (async () => {
@@ -164,14 +181,20 @@ async function run(page, mode, question, wait) {
       window.agentCanTry = () => true;
     });
     const turns = await run(page, mode, q, 9000);
-    const handoff = turns.find((t) => t.continued);
+    const handoff = turns.find((t) => t.handoff);
     const ok = turns.length === wantTurns
-      && (wantHandoff ? !!handoff && handoff.handoff.includes(wantHandoff) : !handoff)
-      && turns.some((t) => t.shown);
+      && (wantHandoff
+            ? !!handoff && handoff.handoff.includes(wantHandoff) && handoff.done === "1"
+            : !handoff)
+      && turns.some((t) => t.shown)
+      // One question, one bubble, and one set of actions under the answer.
+      && turns.filter((t) => t.asked).length === 1
+      && turns.reduce((n, t) => n + t.acts, 0) <= 1;
     pass += ok ? 1 : 0;
     console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}`);
     if (!ok) console.log(`        ${turns.length} turn(s), handoff `
-      + `${handoff ? JSON.stringify(handoff.handoff.slice(0, 60)) : "none"}`);
+      + `${handoff ? JSON.stringify(handoff.handoff.slice(0, 60)) + " done=" + handoff.done : "none"}`
+      + `, acts ${turns.reduce((n, t) => n + t.acts, 0)}`);
   }
 
   /* The toggle has to show which engine is running. Leaving the Instant pill

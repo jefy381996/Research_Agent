@@ -566,15 +566,24 @@ function myStrip(question) {
 
 /* Answer from the researcher's own data, in a turn of its own so it is never
    confused with the library's. */
-async function askMine(question, why) {
+async function askMine(question, why, into) {
   const a = myAnswer(question);
   if (!a) return false;
   busy = true; $("send").disabled = true;
 
-  const turn = document.createElement("div");
-  turn.className = "turn continued";
-  turn.innerHTML = handoffBanner("mine", why) + `<div class="out"></div>`;
-  $("thread").appendChild(turn);
+  /* Into the turn the question was asked in, where one is given. The second
+     block this used to open was the middle of three answer-shaped cards for
+     a single question. */
+  let turn = into || null;
+  if (turn) {
+    handover(turn, "mine", why);
+  } else {
+    turn = document.createElement("div");
+    turn.className = "turn continued";
+    turn.innerHTML = `<div class="out"></div>`;
+    $("thread").appendChild(turn);
+    handover(turn, "mine", why);
+  }
 
   const out = turn.querySelector(".out");
   const n = a.evidence.length + a.properties.length;
@@ -598,6 +607,8 @@ async function askMine(question, why) {
     counted as any. The library had no answer to this one.</p></div>`);
 
   out.innerHTML = blocks.join("");
+  // Past tense now there is an answer under it.
+  handoverDone(turn, "mine");
   animateBlocks(out);
   turn.scrollIntoView({ behavior: "smooth", block: "nearest" });
   out.addEventListener("click", (e) => {
@@ -3229,13 +3240,56 @@ function youSaid(question) {
     + `<div class="areply" aria-hidden="true"></div>`;
 }
 
-function handoffBanner(from, why) {
-  const to = from === "instant" ? "the agent"
-           : from === "mine" ? "your own data" : "instant mode";
-  return `<div class="handoff">
-    <span class="hio"><svg class="ic" viewBox="0 0 22 22"><use href="${
-      from === "instant" ? "#i-spark" : from === "mine" ? "#i-flask" : "#i-bolt"}"/></svg></span>
-    <span><b>Trying ${esc(to)} instead.</b> ${esc(plainError(why))}</span></div>`;
+/* One line, in the tense it is happening in.
+ *
+ * What was here was a banner at the head of a second turn, reading "Trying
+ * the agent instead." - present tense, and it never changed. So after the
+ * agent had answered, the thread still said it was trying, above an answer
+ * that had arrived minutes ago. Worse, the attempt that failed was painted
+ * first as a full card, with a Save to notebook button, a source count and
+ * four questions to ask next: every piece of furniture that belongs to an
+ * answer, hung on something that was not one.
+ *
+ * A question is asked once and should read as one exchange, so the handover
+ * now happens inside the same turn and says so in a line: what is being done
+ * while it is being done, and what was done once it is finished. The record
+ * of the attempt is not lost - the trail beside it lists every step the
+ * rules took - but a dead end stops being dressed as a result.
+ */
+const HANDOVER = {
+  agent: { now: "Looking further.",
+           then: "Researched further, because the library had no answer by rule." },
+  mine: { now: "Checking the data you added.",
+          then: "Answered from the data you added." },
+  instant: { now: "Falling back to the library.",
+             then: "Answered from the library." },
+};
+
+function handover(turn, to, why) {
+  if (!turn) return null;
+  let el = turn.querySelector(".handover");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "handover";
+    const mark = turn.querySelector(".areply");
+    if (mark) mark.after(el); else turn.prepend(el);
+  }
+  const say = HANDOVER[to] || HANDOVER.agent;
+  el.dataset.done = "0";
+  el.innerHTML = `<span class="ho-i" aria-hidden="true"></span>`
+    + `<span class="ho-t"><b>${esc(say.now)}</b>${
+        why ? ` ${esc(plainError(why))}` : ""}</span>`;
+  return el;
+}
+
+/* Past tense, once there is an answer under it. */
+function handoverDone(turn, to) {
+  const el = turn && turn.querySelector(".handover");
+  if (!el) return;
+  const say = HANDOVER[to] || HANDOVER.agent;
+  el.dataset.done = "1";
+  el.innerHTML = `<span class="ho-i" aria-hidden="true"></span>`
+    + `<span class="ho-t">${esc(say.then)}</span>`;
 }
 
 async function ask(question, opts = {}) {
@@ -3248,17 +3302,41 @@ async function ask(question, opts = {}) {
   $("chips").hidden = true;
   working(true);
 
-  const turn = document.createElement("div");
-  turn.className = "turn" + (opts.from ? " continued" : "");
-  turn.innerHTML = (opts.from
-      ? handoffBanner(opts.from, opts.why || "")
-      : youSaid(question))
-    + `<div class="research" aria-hidden="true"></div>
-      <details class="trace"><summary class="trace-h">How it got there</summary>
-      <div class="tl"></div></details>
-    <div class="out"></div>`;
-  $("thread").appendChild(turn);
-  turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  /* The turn the question was asked in, not a new one. A question is asked
+     once and reads as one exchange; opening a second block for the second
+     attempt is what put three answer-shaped cards in the thread for one
+     question. */
+  let turn = opts.into || null;
+  if (turn) {
+    turn.querySelector(".out").innerHTML = "";
+    /* A turn handed over from the agent may have had its working panels
+       taken out, so the pieces this needs are put back rather than
+       assumed: reaching for a .research that is no longer there threw on
+       appendChild and left the answer unpainted and the box disabled. */
+    const out = turn.querySelector(".out");
+    if (!turn.querySelector(".research")) {
+      out.insertAdjacentHTML("beforebegin",
+        `<div class="research" aria-hidden="true"></div>`);
+    }
+    if (!turn.querySelector(".trace")) {
+      out.insertAdjacentHTML("beforebegin",
+        `<details class="trace"><summary class="trace-h">How it got there</summary>
+         <div class="tl"></div></details>`);
+    }
+    // Coming back from the agent, the line names where the answer came from
+    // in the end; coming from the library it was set before this was called.
+    if (opts.from === "agent") handover(turn, "instant", opts.why || "");
+  } else {
+    turn = document.createElement("div");
+    turn.className = "turn";
+    turn.innerHTML = youSaid(question)
+      + `<div class="research" aria-hidden="true"></div>
+        <details class="trace"><summary class="trace-h">How it got there</summary>
+        <div class="tl"></div></details>
+      <div class="out"></div>`;
+    $("thread").appendChild(turn);
+    turn.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   hexspinAll(turn);
 
   const a = build(question);
@@ -3303,6 +3381,32 @@ async function ask(question, opts = {}) {
   const researchEl = turn.querySelector(".research");
   if (researchEl) researchEl.remove();
 
+  /* Painted only if it is going to stand. Where a handover is already
+     decided, what goes on screen is the handover line and nothing else:
+     a Save to notebook button, a source count and four questions to ask
+     next are the furniture of an answer, and this is not one yet. */
+  if (mayEscalate) {
+    handover(turn, "agent", escalationReason(a));
+    const why = escalationReason(a);
+    if (await askMine(question, why, turn)) { $("ask").focus(); busy = false;
+      $("send").disabled = false; working(false); return; }
+    if (agentCanTry(question)) {
+      /* Out loud, the mode toggle is not something anybody can see, and
+         flipping it sends the next thing they say to the other engine
+         too. Escalating answers this question; it does not move house. */
+      if (!VOICE.on) syncMode("agent");
+      busy = false; $("send").disabled = false;
+      return askAgent(question, { from: "instant", why, into: turn });
+    }
+    /* Nowhere to hand over to after all - no data of their own and no
+       agent - so the first answer stands and is painted now. Getting this
+       branch wrong turns a visible dead end into a blank reply, which is
+       worse than the card it replaces. */
+    const ho = turn.querySelector(".handover");
+    if (ho) ho.remove();
+    voiceAfterAnswer(spokenAnswer(a));
+  }
+
   const { html, refs } = renderAnswer(a);
   const out = turn.querySelector(".out");
   const mine = a.kind === "refused" ? "" : myStrip(question);
@@ -3312,6 +3416,8 @@ async function ask(question, opts = {}) {
           : ""}
     <span class="dim">${refs.length} source${refs.length === 1 ? "" : "s"}</span></div>`;
   drawSpreads(out);
+  // Past tense now there is an answer under it, where a handover happened.
+  if (opts.from) handoverDone(turn, opts.from === "agent" ? "instant" : "agent");
   animateBlocks(out);
   // The trail is a <details> now: it opens itself if anybody wants it.
 
@@ -3329,22 +3435,10 @@ async function ask(question, opts = {}) {
   });
   busy = false; $("send").disabled = false; working(false);
 
-  // The library came up short. Try the researcher's own data next, and only
-  // then the agent: it is the one step that costs nothing and is most likely
-  // to hold the answer to a question about their own work.
-  if (mayEscalate) {
-    const why = escalationReason(a);
-    if (await askMine(question, why)) { $("ask").focus(); return; }
-    if (agentCanTry(question)) {
-      /* Out loud, the mode toggle is not something anybody can see, and
-         flipping it sends the next thing they say to the other engine
-         too. Escalating answers this question; it does not move house. */
-      if (!VOICE.on) syncMode("agent");
-      return askAgent(question, { from: "instant", why });
-    }
-    // Nothing better was found, so the first answer stands after all.
-    voiceAfterAnswer(spokenAnswer(a));
-  }
+  /* The handover used to be decided here, after the dead end had already
+     been painted as a card. It is decided before the paint now - see
+     above - which is the whole of the fix: the only thing that reaches the
+     screen is the one that is going to stand. */
   $("ask").focus();
 }
 
@@ -4240,18 +4334,28 @@ async function askAgent(question, opts = {}) {
   working(true);
   let failed = null;              // set when the run ends without an answer
 
-  const turn = document.createElement("div");
-  turn.className = "turn" + (opts.from ? " continued" : "");
-  turn.innerHTML = (opts.from
-      ? handoffBanner(opts.from, opts.why || "")
-      : youSaid(question))
-    + `<div class="research" aria-hidden="true"></div>
-    <details class="steps" hidden><summary><span class="sdot live"></span>
+  /* Into the turn the question was asked in, where one is given, so a
+     handed-over question stays one exchange. The steps panel is the one
+     piece the instant turn does not already carry, so it is added. */
+  const STEPS = `<details class="steps" hidden><summary><span class="sdot live"></span>
       <span class="slabel">Thinking</span>
       <svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></summary>
-      <div class="body"></div></details>
-    <div class="out"></div>`;
-  $("thread").appendChild(turn);
+      <div class="body"></div></details>`;
+  let turn = opts.into || null;
+  if (turn) {
+    turn.querySelector(".out").innerHTML = "";
+    if (!turn.querySelector(".steps")) {
+      turn.querySelector(".out").insertAdjacentHTML("beforebegin", STEPS);
+    }
+    handover(turn, "agent", opts.why || "");
+  } else {
+    turn = document.createElement("div");
+    turn.className = "turn";
+    turn.innerHTML = youSaid(question)
+      + `<div class="research" aria-hidden="true"></div>` + STEPS
+      + `<div class="out"></div>`;
+    $("thread").appendChild(turn);
+  }
   turn.scrollIntoView({ behavior: "smooth", block: "start" });
   hexspinAll(turn);
 
@@ -4415,6 +4519,10 @@ async function askAgent(question, opts = {}) {
                    : `${(v.numbers_unsupported || []).length} figure(s) unverified`}</span>
                  <span class="dim">${ev.rounds} steps · ${ev.seconds}s</span></div>`;
           label.textContent = `Worked for ${ev.seconds}s across ${ev.rounds} steps`;
+          // Past tense now there is an answer under it. The line that said
+          // "Trying the agent instead" never changed, so a thread that had
+          // finished answering still read as though it were still trying.
+          handoverDone(turn, "agent");
           turn.querySelector(".sdot").classList.remove("live");
           turn.querySelector(".steps").open = false;
           drawSpreads(out);
@@ -4477,12 +4585,16 @@ async function askAgent(question, opts = {}) {
     hush();
     busy = false; $("send").disabled = false; working(false); working(false);
     if (failed && !opts.from) {
-      // The agent could not answer. Instant always can, and costs nothing.
-      // Keep the agent's turn if it got far enough to show real working -
-      // that is worth seeing - and drop it when it is an empty shell, which
-      // is what a missing key produces.
-      if (!body.children.length) turn.remove();
-      else {
+      /* The agent could not answer. The library always can, and costs
+         nothing. The turn is kept either way and the answer lands in it:
+         this used to delete the turn when the agent had shown no real
+         working - a missing key produces an empty shell - and ask a fresh
+         question underneath, which put the same question on the screen
+         twice. What goes is the empty panel, not the exchange. */
+      if (!body.children.length) {
+        turn.querySelector(".steps")?.remove();
+        turn.querySelector(".research")?.remove();
+      } else {
         turn.querySelector(".sdot")?.classList.remove("live");
         label.textContent = "Stopped";
       }
@@ -4491,7 +4603,9 @@ async function askAgent(question, opts = {}) {
          goes to the wrong engine. The fall back answers this one question
          and the conversation stays where it was. */
       if (!VOICE.on) syncMode("instant");
-      return ask(question, { from: "agent", why: failed });
+      // Into the same turn, so a question the agent could not run reads as
+      // one exchange rather than as having been asked twice.
+      return ask(question, { from: "agent", why: failed, into: turn });
     }
     $("ask").focus();
   }
