@@ -1835,6 +1835,24 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
   border-left:2px solid var(--viz-flag);color:var(--ink-2);max-width:62ch}
 .headline .warnline b{color:var(--ink);font-weight:600}
 
+/* ---- what the library is full of --------------------------------------
+   A ranked list of what graphene was measured on. Counts are zero-anchored
+   quantities, so a bar is the right mark for them - unlike the medians
+   elsewhere, which span orders of magnitude and are drawn as positions on a
+   scale. One colour throughout: the length is the whole message, and
+   painting the long ones differently says it twice. */
+.uses{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.uses li{animation:rise-in var(--t-slow) var(--e-out) both;
+  animation-delay:calc(min(var(--i,0), var(--stag-n)) * var(--stag))}
+.u-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.u-h b{font:600 14px var(--sans);color:var(--ink)}
+.u-n{font:450 12px var(--mono);color:var(--ink-3)}
+.u-bar{height:6px;border-radius:3px;background:var(--surf-2);margin:6px 0 0;
+  overflow:hidden}
+.u-bar i{display:block;height:100%;background:var(--viz);border-radius:3px}
+.u-m{font:450 12px/1.5 var(--sans);color:var(--ink-3);margin:6px 0 0}
+@media(prefers-reduced-motion:reduce){.uses li{animation:none}}
+
 /* ---- what to ask next --------------------------------------------------
    Not the row of chips that used to sit on the opening screen: that one was
    the application telling somebody what to want before they had asked

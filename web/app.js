@@ -358,6 +358,43 @@ function readQuantities(q) {
   return out;
 }
 
+/* Asking what a material is for, however it is put. Narrow on purpose: a
+   question naming a property wants that property's figure, and "application"
+   is also the name of a column, so the words here are the ones a person uses
+   rather than the ones a schema does. */
+const WANTS_USES = /\bapplications?\b|\buses\b|\bused\s+for\b|\bwhat\s+(?:is|are)\s+\w+\s+(?:used|good)\s+for\b|\buse\s+cases?\b|\bwhere\s+is\s+\w+\s+used\b/i;
+
+/* Counted out of the column the extractor already fills: what each sample was
+   measured on. Returns null when there is too little to be worth a card. */
+function usesAnswer(question, u) {
+  const rows = (DATA.properties || []).filter(
+    (r) => r.confidence === "verified" && r.application);
+  if (rows.length < 40) return null;
+  const by = new Map();
+  for (const r of rows) {
+    const k = r.application;
+    if (!by.has(k)) by.set(k, { name: k, n: 0, props: new Map() });
+    const g = by.get(k);
+    g.n += 1;
+    g.props.set(r.property_label, (g.props.get(r.property_label) || 0) + 1);
+  }
+  const groups = [...by.values()]
+    .filter((g) => g.n >= 20)
+    .map((g) => ({ name: g.name, n: g.n,
+      // What is actually measured there, most first: the useful half of the
+      // answer, because "composite" alone says nothing about why.
+      measured: [...g.props.entries()].sort((a, b) => b[1] - a[1])
+        .slice(0, 3).map(([label]) => label) }))
+    .sort((a, b) => b.n - a.n);
+  if (groups.length < 3) return null;
+  /* The same shape as every other answer. An answer carrying only its own
+     fields throws in the paths that run after one - they read facets and
+     rows off it - and the thrower is a page that renders nothing at all. */
+  return { kind: "uses", question, groups,
+    facets: (u && u.facets) || {}, metrics: [], rows: [],
+    papers: new Set(rows.map((r) => r.openalex_id)).size };
+}
+
 function understand(question) {
   const low = " " + question.toLowerCase() + " ";
   const facets = {
@@ -698,6 +735,12 @@ function spokenAnswer(a) {
     case "passages":
       return `I did not extract a figure for that, but ${a.passages.length} papers `
         + `discuss it. They are quoted on screen.` + next;
+    case "uses": {
+      const three = a.groups.slice(0, 3).map((g) => g.name);
+      return `In this library graphene is measured mostly on ${three[0]}, `
+        + `${three[1]} and ${three[2]}, across ${a.groups.length} areas in all. `
+        + `The full list is on screen.` + next;
+    }
     case "refused":
       return `I cannot answer that from this library. ${a.why || ""}`.trim() + next;
     default:
@@ -2031,6 +2074,19 @@ function buildAnswer(question) {
       why: calc.error + ". Give the numbers with their units, for example “1200 mAh/g at 3.7 V”." };
   }
 
+  /* What it is used for.
+   *
+   * "What are the applications of graphene" came back as quoted papers - the
+   * rules reporting that they had extracted nothing - and then waited for the
+   * agent to rescue it. The library can answer it perfectly well: every
+   * property row carries what the sample was measured on, and the question is
+   * just that column counted. Asking a model to go and find out what is
+   * already in the table is the wrong instinct. */
+  if (WANTS_USES.test(u.low) && !u.metrics.length && !u.wantsCalc) {
+    const uses = usesAnswer(question, u);
+    if (uses) return uses;
+  }
+
   /* a definition, before anything numeric */
   const defQ = isDefinitional(question);
   const hits = findConcepts(question);
@@ -2510,6 +2566,32 @@ function renderAnswerBody(a) {
              on the server before it can run.</p>`;
       })()}</div>`);
     return { html: blocks.join(""), refs: [] };
+  }
+
+  if (a.kind === "uses") {
+    const top = a.groups[0];
+    const most = a.groups[0].n;
+    blocks.push(`<div class="headline"><div class="lbl">what graphene is measured on</div>
+      <div class="big txt">${esc(top.name)}</div>
+      <div class="sub">the most studied of <b>${a.groups.length}</b> areas this
+        library has measurements for &middot; across ${a.papers.toLocaleString("en-GB")} papers</div></div>`);
+
+    /* A plain ranked list with a proportional bar. Counts are zero-anchored
+       quantities and a bar is the right mark for them - unlike the medians
+       elsewhere in here, which span orders of magnitude and are drawn as
+       positions on a scale instead. One colour: the length is the whole
+       message and painting the long ones differently says it twice. */
+    blocks.push(`<div class="card"><h3>Where the measurements are</h3>
+      <ul class="uses">${a.groups.map((g, i) => `<li style="--i:${i}">
+        <div class="u-h"><b>${esc(g.name)}</b>
+          <span class="u-n">${g.n.toLocaleString("en-GB")}</span></div>
+        <div class="u-bar"><i style="width:${Math.max(2, (g.n / most) * 100)}%"></i></div>
+        <div class="u-m">${esc(g.measured.join(" \u00b7 "))}</div></li>`).join("")}</ul>
+      <p class="sub" style="margin:16px 0 0">Counted from what each paper said it
+        measured its sample on, so this is what the literature in here studies rather
+        than what graphene could in principle be used for. The properties under each
+        are the ones measured most often there.</p></div>`);
+    return { html: blocks.join(""), refs: refSeq };
   }
 
   if (a.kind === "concept") {
@@ -4074,7 +4156,7 @@ async function start() {
   $("chips").addEventListener("click", (e) => { const b = e.target.closest("button");
     if (b) (MODE === "agent" ? askAgent : ask)(b.dataset.q); });
   loadNotes(); myLoad(); wireMine();
-  wireVoice(); wireMobile(); markNew(); probeAgent();
+  wireVoice(); wireMobile(); markNew();
   // If the server can read an answer aloud it is simply used; there is no
   // choice to offer, because there is nothing a person could usefully pick.
   if (window.Voice) Voice.useHostedVoiceIfAvailable();
@@ -4108,6 +4190,22 @@ async function start() {
   paintAccuracy();
   paintFacets();
   head();
+  /* After the library, not before it.
+   *
+   * This asks the server whether a model key is set, and the first thing it
+   * does is `if (API)` - which is only true once loadData has answered. Moved
+   * up with the rest of the wiring, it ran while that was still false, did
+   * nothing at all, and left the agent button disabled on a deployment where
+   * the agent was configured and working.
+   *
+   * The damage went further than the button: agentCanTry reads the same
+   * flags, so a question the library could not answer stopped being handed
+   * over as well, and simply stopped at the quoted passages. One skipped
+   * call, three things apparently broken.
+   *
+   * It is not on the first-paint path - it decides whether one button is
+   * enabled - so waiting costs nothing. */
+  probeAgent();
   // Exposed so tests/scorecard_ui.js can drive the shipped engine directly.
   // Set here rather than at the top: loadData replaces the binding, so an
   // early assignment would hand everything the empty shape it starts as.
@@ -4370,6 +4468,16 @@ function agentSources(refs) {
 async function askAgent(question, opts = {}) {
   if (READY) { try { await READY; } catch (e) { return; } }
   if (busy || !question.trim()) return;
+  /* Asked about itself, the application answers for itself, in either mode.
+     This path never goes near buildAnswer, so in agent mode "who are you"
+     went to a model that has been told to answer only out of this library -
+     and it refused, correctly, on the one question where refusing is the
+     wrong answer. It reads as the agent being broken.
+
+     It passed locally only by accident: with no model key the agent errors
+     and the fall back to the library answers it. With a key it does not
+     error, so it does not fall back. */
+  if (!opts.from && buildAnswer(question).kind === "about") return ask(question);
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
   $("chips").hidden = true;
