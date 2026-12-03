@@ -138,17 +138,31 @@ const ROUTES = [
              named: a.groups.every((g) => g.name && g.n >= 20),
              measured: a.groups.every((g) => g.measured.length >= 1),
              ordered: a.groups.every((g, i) => i === 0 || g.n <= a.groups[i - 1].n),
+             headline: (renderAnswer(a).html.match(/<div class="sub">([\s\S]*?)<\/div>/) || [])[1]
+               ? renderAnswer(a).html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+               : "",
              spoken: spokenAnswer(a) };
   });
-  check("it is answered from the library rather than handed on",
-    uses.kind === "uses" && uses.escalates === false,
+  /* It is offered to the agent, not kept. Where the measurements are is a
+     fact about this corpus, and somebody asking what graphene is used for in
+     the real world is asking about the world - the agent has this library
+     among its tools and can give the broad answer grounded in it. Where
+     there is no agent the handover falls through and this is painted after
+     all, which is the branch below. */
+  check("it is offered to the agent rather than kept", uses.escalates === true,
     JSON.stringify({ kind: uses.kind, escalates: uses.escalates }));
+  check("and where there is no agent it is the answer, framed as what it is",
+    /where the published measurements|not the same as a survey/i.test(uses.headline || "")
+    && !/^composite/i.test((uses.headline || "").trim()),
+    (uses.headline || "").slice(0, 100));
   check("with enough areas to be worth a card, each one named and counted",
     uses.groups >= 3 && uses.named && uses.measured, JSON.stringify(uses));
   check("most measured first, because that is what the order is for",
     uses.ordered === true);
-  check("and it says the same out loud",
-    /measured mostly on/i.test(uses.spoken || ""), (uses.spoken || "").slice(0, 80));
+  check("and it says the same out loud, with the same caveat",
+    /concentrated on/i.test(uses.spoken || "")
+    && /rather than a list of what graphene is sold for/i.test(uses.spoken || ""),
+    (uses.spoken || "").slice(0, 110));
 
   /* ── asked about itself, in either mode ────────────────────────────── */
   const about = await page.evaluate(async () => {
