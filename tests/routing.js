@@ -206,7 +206,9 @@ const ROUTES = [
      than the ones the patterns were written around. */
   const SELF = [
     ["who are you", "identity"],
-    ["what are you", "identity"],
+    /* "What are you" asks what kind of thing this is; "who are you" asks
+       what it is called. They used to share one answer. */
+    ["what are you", "nature"],
     ["tell me about yourself", "identity"],
     ["what can you do", "capabilities"],
     ["what else can you do", "capabilities"],
@@ -222,7 +224,12 @@ const ROUTES = [
     ["why do you exist", "purpose"],
     ["what can't you do", "limits"],
     ["what are your limitations", "limits"],
-    ["how accurate are you", "limits"],
+    /* How the figures are checked is not the same question as what the
+       tool refuses to do, and the two were answered in the same words. */
+    ["how accurate are you", "accuracy"],
+    ["can i trust this", "accuracy"],
+    ["how do i know the figures are right", "accuracy"],
+    ["are the numbers reliable", "accuracy"],
     ["are you an ai", "nature"],
     ["are you chatgpt", "nature"],
     ["what model are you", "nature"],
@@ -256,11 +263,29 @@ const ROUTES = [
       .map((g) => `"${g.q}" -> ${g.kind}`).join(" | "));
 
   /* Distinct, not rephrased. Measured on the spoken line, which is one
-     sentence and has nowhere to hide a difference. */
-  const spokens = new Set(self.got.map((g) => g.spoken));
-  check("and says something different for each of them, out loud too",
-    spokens.size === self.topics.length,
-    `${spokens.size} distinct spoken answers across ${self.topics.length} topics`);
+     sentence and has nowhere to hide a difference.
+   *
+     Counted as "no two different topics may say the same thing" rather than
+     "as many answers as topics". Two wordings of one question share a topic
+     on purpose - "what can you do" and "what else can you do" - while one
+     topic may answer two ways of asking it, because "what are you" and
+     "what model are you" are both about what is behind this and the honest
+     answer to both is the same fact led with differently. Counting would
+     have called the first a failure and the second a pass. */
+  const bySpoken = new Map();
+  for (const g of self.got) {
+    if (!bySpoken.has(g.spoken)) bySpoken.set(g.spoken, new Set());
+    bySpoken.get(g.spoken).add(g.topic);
+  }
+  const shared = [...bySpoken.entries()].filter(([, topics]) => topics.size > 1);
+  check("and no two different questions about it share an answer",
+    shared.length === 0,
+    shared.map(([, t]) => [...t].join(" = ")).join(" | "));
+
+  check("every one of them actually says something",
+    self.got.every((g) => g.spokenLen > 40),
+    self.got.filter((g) => g.spokenLen <= 40)
+      .map((g) => `"${g.q}" said ${g.spokenLen} characters`).join(" | "));
 
   check("every topic is reachable by something somebody would say",
     self.topics.every((k) => self.got.some((g) => g.topic === k)),
@@ -389,6 +414,25 @@ const ROUTES = [
     ["specific capacity of silicon anodes", "specific capacity"],
     ["capacity at high current density for silicon anodes", "specific capacity"],
     ["specific capacity and capacity retention of silicon anodes", "specific capacity"],
+    /* The cycle a quantity is measured on is not a question about cycles.
+       "First cycle coulombic efficiency" was answered with a cycle count,
+       because cycle life's pattern is the four letters "cycl" and they sit
+       inside the name of the quantity being asked for. */
+    ["first cycle coulombic efficiency of graphene anodes",
+      "first-cycle coulombic efficiency"],
+    ["initial cycle coulombic efficiency of silicon anodes",
+      "first-cycle coulombic efficiency"],
+    ["1st cycle efficiency of graphene anodes",
+      "first-cycle coulombic efficiency"],
+    /* Nor is a condition on the question the question. */
+    ["capacity after 500 cycles for silicon anodes", "specific capacity"],
+    ["capacity retention of graphene anodes after 500 cycles",
+      "capacity retention"],
+    ["coulombic efficiency after 100 cycles for graphene anodes",
+      "first-cycle coulombic efficiency"],
+    /* While a question that really is about cycles still is. */
+    ["how many cycles do silicon graphene anodes last", "cycle life"],
+    ["cycle life of graphene anodes at high current density", "cycle life"],
   ];
   const quantities = await page.evaluate((rs) => rs.map(([q]) => {
     try { return (understand(q).metrics[0] || [])[2] || null; }

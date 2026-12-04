@@ -34,9 +34,20 @@
   const TOPICS = [
     {
       key: "nature",
-      test: /\b(?:are\s+you\s+(?:an?\s+)?(?:ai|a\s*i\b|bot|robot|human|real|chatgpt|gpt|llm|language\s+model|machine))\b|\bare\s+you\s+(?:really\s+)?(?:a\s+)?person\b|\bwhat\s+model\s+(?:are|is)\s+(?:you|this|it)\b|\bwhich\s+model\s+(?:are|is|do|does)\s+(?:you|this|it)\b/i,
+      /* "What are you" asks what kind of thing this is, which is this
+         topic; "who are you" asks what it is called, which is `identity`.
+         They were both answered by `identity`, in the same words. The
+         lookahead keeps "what are you for" with purpose and "what are you
+         capable of" with capabilities, both of which read the same first
+         three words. */
+      test: /\b(?:are\s+you\s+(?:an?\s+)?(?:ai|a\s*i\b|bot|robot|human|real|chatgpt|gpt|llm|language\s+model|machine))\b|\bare\s+you\s+(?:really\s+)?(?:a\s+)?person\b|\bwhat\s+model\s+(?:are|is)\s+(?:you|this|it)\b|\bwhich\s+model\s+(?:are|is|do|does)\s+(?:you|this|it)\b|\bwhat\s+are\s+you\b(?!\s+(?:capable|able|for|doing|going|good))/i,
       kicker: "what is behind this",
-      title: "Two engines, and only one of them is a model.",
+      /* Asked which model it is, it answers about the model; asked what it
+         is, it answers what kind of thing it is. The same two engines
+         either way - what changes is which one the question was about. */
+      title: (q) => (/\bmodel\b/i.test(String(q))
+        ? "Two engines, and only one of them is a model."
+        : "Not a person, and not a model pretending to know things."),
       body: `<p>Most of what you see here is not a model at all. Instant
         answers are rules reading a stored library: they match your question
         against measurements already extracted from papers, count them, and
@@ -50,11 +61,17 @@
         check passed.</p>
         <p class="dim">So: not a person, and not a model pretending to know
         things. A library with a reader in front of it.</p>`,
-      spoken: "Two engines. Most answers here are rules reading a stored "
-        + "library, with no model involved at all. When the rules cannot "
-        + "answer, a language model plans the search and writes the answer, "
-        + "using only what the tools return, and every figure is checked "
-        + "against a source before you see it.",
+      spoken: (q) => (/\bmodel\b/i.test(String(q))
+        ? "Only one of the two engines here is a model. Most answers are "
+          + "rules reading a stored library, with no model involved at all. "
+          + "When the rules cannot answer, a language model plans the search "
+          + "and writes the answer from what the tools return, and every "
+          + "figure it states is checked against a source first."
+        : "Not a person, and not a model pretending to know things: a "
+          + "library with a reader in front of it. Most answers are rules "
+          + "reading that library, with no model involved at all. When the "
+          + "rules cannot answer, a language model plans the search and "
+          + "writes the answer from what the tools return."),
     },
     {
       key: "sources",
@@ -102,8 +119,46 @@
         + "above the answer tells you which happened.",
     },
     {
+      /* Asked before `limits`, which used to own it.
+       *
+         "How accurate are you?" and "What can't you do?" were answered with
+         the same words, and they are not the same question: one asks what is
+         done to the figures, the other what the tool refuses to do. Two
+         questions sharing one answer is the fault this whole file was
+         written to remove, so it was worth a topic of its own. */
+      key: "accuracy",
+      test: /\bhow\s+(?:accurate|reliable|trustworthy|correct|good)\s+(?:are\s+you|is\s+(?:this|it|the\s+data))\b|\bcan\s+i\s+trust\b|\bhow\s+do\s+(?:i|you)\s+know\s+(?:it|this|the\s+(?:figures?|numbers?))\s+(?:is|are)\s+(?:right|correct|accurate)\b|\bare\s+(?:the\s+)?(?:figures?|numbers?)\s+(?:right|correct|accurate|reliable)\b|\bhow\s+is\s+(?:it|this)\s+checked\b|\bwhat\s+checks?\b/i,
+      kicker: "what is done to every figure",
+      title: "Every figure is checked, and the ones that fail are marked rather than dropped.",
+      body: `<p>A figure is only kept when a sentence actually states it, and
+        that sentence is kept with it. Then each one is checked, before you
+        ever see it:</p>
+        ${list([
+          "<b>Against a stated range for that quantity.</b> A thermal conductivity of a million does not belong to any material.",
+          "<b>Against the units it was reported in</b>, so a figure in one unit is not read as another.",
+          "<b>Against the rest of its own row</b> &mdash; a capacity and a current that contradict each other.",
+          "<b>Against the sentence's subject</b>, so a number about the electrolyte is not filed under the electrode.",
+          "<b>Against what everybody else reported</b> for the same quantity, which is how a lone figure far from the rest gets noticed.",
+        ])}
+        <p>A figure that fails is kept and marked, not deleted, and it is left
+        out of the headline figures while staying visible under Measurements.
+        Deleting it would hide a disagreement, and a disagreement between
+        papers is often the useful part.</p>
+        <p class="dim">What none of this can catch: a perfectly plausible
+        figure read out of the wrong sentence. That is why the sentence is on
+        screen beside every number, and why the paper is one click away.</p>`,
+      spoken: "Every figure is checked before you see it: against a stated "
+        + "range for that quantity, against the units it was reported in, "
+        + "against the rest of its own row, against what the sentence was "
+        + "actually about, and against what everybody else reported. One "
+        + "that fails is marked rather than deleted, and left out of the "
+        + "headline figures. What no check catches is a plausible figure read "
+        + "from the wrong sentence, which is why the sentence is always on "
+        + "screen.",
+    },
+    {
       key: "limits",
-      test: /\bwhat\s+(?:can(?:'|’)?t|cannot|can\s+not)\s+you\b|\byour\s+(?:limits?|limitations?|weakness)|\bwhat\s+(?:do|don(?:'|’)?t)\s+you\s+(?:not\s+)?know\b|\bhow\s+(?:accurate|reliable|trustworthy)\s+(?:are\s+you|is\s+(?:this|it))\b|\bcan\s+i\s+trust\b/i,
+      test: /\bwhat\s+(?:can(?:'|’)?t|cannot|can\s+not)\s+you\b|\byour\s+(?:limits?|limitations?|weakness)|\bwhat\s+(?:do|don(?:'|’)?t)\s+you\s+(?:not\s+)?know\b/i,
       kicker: "what this will not do",
       title: "It refuses more often than a search engine, on purpose.",
       body: `<p>The value here is not breadth. It is that a figure can be
@@ -217,16 +272,25 @@
     return TOPICS[TOPICS.length - 1];
   }
 
+  /* A topic's title, body or spoken line may be a function of the question
+     instead of a fixed string. One topic covers more than one way of asking
+     - "what are you" and "what model are you" are both about what is behind
+     this - and the honest answer to both is the same fact led with
+     differently, rather than two topics saying one thing twice or one topic
+     answering only the question it was named for. */
+  const read = (v, q) => (typeof v === "function" ? v(q) : v);
+
   function card(question) {
     const t = topicFor(question);
     return `<div class="about" data-topic="${esc(t.key)}">
       <div class="k">${esc(t.kicker)}</div>
-      <h3>${esc(t.title)}</h3>
-      ${t.body}</div>`;
+      <h3>${esc(read(t.title, question))}</h3>
+      ${read(t.body, question)}</div>`;
   }
 
   function spoken(question) {
-    return topicFor(question).spoken;
+    const t = topicFor(question);
+    return read(t.spoken, question);
   }
 
   global.About = { card, spoken, topicFor, TOPICS, GATE };

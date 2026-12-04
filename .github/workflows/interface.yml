@@ -85,6 +85,15 @@ jobs:
           # and it takes a moment, so it happens here rather than inside the
           # first browser's page load.
           python -c "import db; db.ensure_database()"
+          # The browser probes /api/bundle and falls back to this file, so a
+          # static deployment is a real path through the code and one suite
+          # exercises it on purpose: it holds the file back two seconds to
+          # check that a question typed meanwhile is held rather than
+          # refused. web/data.json is built, not committed, so without this
+          # step that suite was testing a library that never arrives - which
+          # is a different thing, and the thing that caught a 404 being
+          # accepted as the library in the first place.
+          python build_demo.py --out web/data.json
           python -m uvicorn api:app --host 127.0.0.1 --port 8099 \
             > /tmp/uvicorn.log 2>&1 &
           for i in $(seq 1 40); do
@@ -146,6 +155,15 @@ jobs:
       - name: Serve the library the way a visitor gets it
         run: |
           python -c "import db; db.ensure_database()"
+          # The browser probes /api/bundle and falls back to this file, so a
+          # static deployment is a real path through the code and one suite
+          # exercises it on purpose: it holds the file back two seconds to
+          # check that a question typed meanwhile is held rather than
+          # refused. web/data.json is built, not committed, so without this
+          # step that suite was testing a library that never arrives - which
+          # is a different thing, and the thing that caught a 404 being
+          # accepted as the library in the first place.
+          python build_demo.py --out web/data.json
           python -m uvicorn api:app --host 127.0.0.1 --port 8099 \
             > /tmp/uvicorn.log 2>&1 &
           for i in $(seq 1 40); do

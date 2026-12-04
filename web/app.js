@@ -104,6 +104,37 @@ const METRICS = [
   ["areal_loading_mg_cm2", "mg/cm2", "areal loading", /loading|areal/],
 ];
 
+/* Words that belong to one quantity and must not be read as another.
+ *
+   Three faults of one shape. "Capacity retention" is a percentage, and
+   specific capacity's pattern is the single word "capacit", so it matched
+   the word inside the phrase and won: "capacity retention by year for
+   silicon anodes" came back as a chart of mAh/g, a different quantity in a
+   different unit from the one asked about, with no sign the question had
+   been misread. "First cycle coulombic efficiency" names the cycle it is
+   measured on, and cycle life's pattern is "cycl", so a question about
+   efficiency was answered with a cycle count - the same fault from the
+   other direction. And "after 500 cycles" is a condition on a question, not
+   the question: "capacity after 500 cycles" asks for capacity.
+
+   Each entry says: if `owner` matched too, strip `phrase` and make `loser`
+   prove itself on what is left. An owner of "*" means any other quantity
+   will do, which is what a condition needs. Nothing is stripped unless two
+   quantities matched in the first place, so "capacity at high current
+   density" and "how many cycles" are left alone - there the words stand by
+   themselves and the question is about what it says. The gap in the first
+   pattern cannot itself hold a capacity word, or "specific capacity and
+   capacity retention" is swallowed whole and loses the quantity it named
+   first. */
+const METRIC_CLAIMS = [
+  { owner: "capacity_retention_pct", loser: "specific_capacity_mah_g",
+    phrase: /\bcapacit(?:y|ance|ies)?\s+(?:(?!capacit)\w+\s+){0,2}(?:retention|retain\w*|fade|fading|loss\w*|decay\w*|degrad\w*)\b|\b(?:retention|fade|decay|degradation)\s+of\s+capacit\w*/g },
+  { owner: "first_cycle_ce_pct", loser: "cycle_count",
+    phrase: /\b(?:first|1st|initial)[\s-]*cycle\b/g },
+  { owner: "*", loser: "cycle_count",
+    phrase: /\b(?:after|over|within|for|beyond|past|up\s+to)\s+\d[\d,]*\s*(?:charge[-\s]?discharge\s+)?cycles?\b/g },
+];
+
 const OUT_OF_REMIT = [
   [/\bshould\s+(?:i|we|you)\b/, "asks for advice"],
   [/\b(?:invest|investment|investor|stock|shares|share\s+price|ticker|valuation)\b(?!igat)/, "asks about investment"],
@@ -282,7 +313,7 @@ function hasWord(haystack, needle) {
 }
 
 function findConcepts(question, limit = 5) {
-  if (!DATA.concepts.length) return [];
+  if (!DATA || !DATA.concepts || !DATA.concepts.length) return [];
   const q = conceptQuery(question);
   const qt = terms(q);
   if (!q) return [];
@@ -419,12 +450,20 @@ function understand(question) {
      question is about capacity after all. The gap between the two words
      cannot itself hold a capacity word, or "specific capacity and capacity
      retention" is swallowed whole and loses the quantity it named first. */
-  const QUALIFIED = /\bcapacit(?:y|ance|ies)?\s+(?:(?!capacit)\w+\s+){0,2}(?:retention|retain\w*|fade|fading|loss\w*|decay\w*|degrad\w*)\b|\b(?:retention|fade|decay|degradation)\s+of\s+capacit\w*/g;
   let metrics = METRICS.filter(([, , , re]) => re.test(low));
   if (metrics.length > 1) {
-    const stripped = low.replace(QUALIFIED, " ");
-    metrics = metrics.filter(([field, , , re]) =>
-      field !== "specific_capacity_mah_g" || re.test(stripped));
+    /* Each claim strips the words it owns and makes the other quantity prove
+       itself on what is left. A quantity that only matched a word sitting
+       inside somebody else's name, or inside a condition, loses. */
+    const have = new Set(metrics.map(([f]) => f));
+    for (const claim of METRIC_CLAIMS) {
+      if (!have.has(claim.loser)) continue;
+      if (claim.owner !== "*" && !have.has(claim.owner)) continue;
+      const loserRe = METRICS.find(([f]) => f === claim.loser)[3];
+      if (loserRe.test(low.replace(claim.phrase, " "))) continue;
+      metrics = metrics.filter(([f]) => f !== claim.loser);
+      have.delete(claim.loser);
+    }
   }
   const blocked = OUT_OF_REMIT.find(([re]) => re.test(low));
   const compare = /\bcompar|\bversus\b|\bvs\.?\b|\bwhich\b.*\b(better|best|highest|lowest|strongest)|\brank\b|\bagainst\b/.test(low);
@@ -3974,7 +4013,8 @@ const FP = { confidence: "confidence", battery_type: "battery_type", graphene_fo
 function paintFacets() {
   Object.keys(FL).forEach((k) => {
     const host = $("f-" + k); if (!host) return;
-    const items = (DATA.facets[k] || []).slice(0, k === "material_system" ? 18 : 12);
+    const items = (((DATA || {}).facets || {})[k] || [])
+      .slice(0, k === "material_system" ? 18 : 12);
     host.innerHTML = `<h3>${esc(FL[k])}</h3>` + items.map((it) => {
       const col = k === "battery_type" ? hue(BHUE, it.value) : k === "graphene_form" ? hue(FHUE, it.value)
         : k === "confidence" ? (it.value === "flagged" ? "var(--flag)" : "var(--c0)") : null;
@@ -4220,12 +4260,43 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ── boot ───────────────────────────────────────────────── */
+/* A 404 is not the library.
+ *
+   The fallback was `fetch("data.json").then((r) => r.json())` with no look
+   at the status, and a service answers a missing file with a JSON body of
+   its own - so a deployment without that file assigned {detail: "Not Found"}
+   to the library and carried straight on. Nothing threw, so the message
+   written for exactly this case never appeared. Instead the facets painted
+   against rows that were not there, and the first question asked threw
+   inside the concept search, which is what a visitor saw: a page that had
+   loaded and did not work.
+
+   Judged by status and then by shape, because a server that answers 200
+   with an error page is the same fault wearing a different number. The
+   shape test is `rows`, which every caller of this treats as present. */
+async function loadLibrary(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+  const d = await r.json();
+  if (!d || !Array.isArray(d.rows)) throw new Error(`${url} did not return the library`);
+  /* Everything the screen reads, present even when the library is older
+     than the code that reads it. One place, rather than a guard at every
+     use: a missing section means an empty one, never a thrown page. */
+  for (const k of ["rows", "properties", "property_families", "passages",
+                   "concepts", "compounds", "calculators"])
+    if (!Array.isArray(d[k])) d[k] = [];
+  for (const k of ["facets", "brief", "stats"])
+    if (!d[k] || typeof d[k] !== "object") d[k] = {};
+  return d;
+}
+
 async function loadData() {
   try {
-    const probe = await fetch("api/bundle", { headers: { accept: "application/json" } });
-    if (probe.ok) { DATA = await probe.json(); API = true; return; }
-  } catch (e) { /* static deployment */ }
-  DATA = await fetch("data.json").then((r) => r.json());
+    DATA = await loadLibrary("api/bundle", { headers: { accept: "application/json" } });
+    API = true;
+    return;
+  } catch (e) { /* no service, or not one that serves the library: the file */ }
+  DATA = await loadLibrary("data.json");
 }
 
 /* The library is ready, or is about to be. Anything that cannot answer
