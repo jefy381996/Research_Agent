@@ -49,11 +49,22 @@ const SHAPES = [
   [false, "Write me a poem about the sea."],
   [false, "Should I buy a graphene battery?"],
 
-  // outside the subject: nothing in the question touches the library's own
-  // vocabulary, so the agent would spend a call to reach the same refusal
-  [false, "How do I file a UK tax return?"],
-  [false, "Who won the 2022 football world cup?"],
-  [false, "What is the best pizza topping?"],
+  // Outside the subject - and handed over all the same. These used to be
+  // kept on the reasoning that nothing in them touches the library's own
+  // vocabulary, so the agent would spend a call to reach the same refusal.
+  // It reaches a different one. "Not in the library" answers "what is the
+  // capacity of lithium titanate" and insults "who won the world cup": the
+  // second is not a gap in the library, it is a question that was never
+  // about the library, and a card about stored papers reads as a tool that
+  // cannot tell the two apart. The agent says what it knows in a sentence,
+  // says it is not from the papers, and points back at what this is for.
+  //
+  // What stays kept is the row above: a request to PRODUCE something
+  // unrelated, or to make a decision this tool has no business making.
+  // Those are refusals on purpose, not misses.
+  [true,  "How do I file a UK tax return?"],
+  [true,  "Who won the 2022 football world cup?"],
+  [true,  "What is the best pizza topping?"],
 
   // Tungsten is not an exception to that rule, it is the rule working. The
   // corpus holds "Atomic Tungsten on Graphene" and "Tungsten oxide/reduced

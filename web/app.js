@@ -919,22 +919,35 @@ function spreadCaveat(a) {
   return (forms || spread) ? { forms, spread } : null;
 }
 
-function spokenAnswer(a) {
+function spokenAnswer(a, opts = {}) {
   const n = (v, d) => fmt(v, d === undefined ? 0 : d);
   /* The suggestion is said at the end of whatever the answer was, in the
      words that will fetch it if the listener says them back - which in voice
-     mode is the only way they can take it up, there being nothing to press. */
-  const next = (window.Followups && Followups.spoken(lastFollowups)) || "";
+     mode is the only way they can take it up, there being nothing to press.
+
+     `bare` leaves it off. The screen writes the same sentences at the top of
+     the answer and has buttons for what to ask next, so reading "you could
+     also ask..." in print above a row of those buttons is the instruction
+     for a medium this is not. */
+  const next = opts.bare ? ""
+    : (window.Followups && Followups.spoken(lastFollowups)) || "";
   switch (a.kind) {
     case "about":
       return (window.About ? About.spoken(a.question)
                            : "The answer is on screen.") + next;
     case "concept": {
-      const first = String(a.concept.summary || "").split(/(?<=[.!?])\s+/)[0] || "";
+      let first = String(a.concept.summary || "").split(/(?<=[.!?])\s+/)[0] || "";
+      /* "Graphene. Graphene is a variety of the element carbon." The title
+         is said first so a listener knows which entry was reached, and most
+         entries open by naming themselves, so most of them said it twice. */
+      const title = String(a.concept.title || "").trim();
+      const opensWithTitle = title
+        && first.toLowerCase().startsWith(title.toLowerCase());
       const extra = a.property
         ? ` This library measures it at a median of ${sig(a.property.stats.median)} ${a.property.family.unit}, across ${a.property.stats.n} measurements.`
         : "";
-      return `${a.concept.title}. ${first}${extra}` + next;
+      return (opensWithTitle ? `${first}${extra}`
+                             : `${a.concept.title}. ${first}${extra}`) + next;
     }
     case "property": {
       const s = a.stats, f = a.family;
@@ -2860,15 +2873,82 @@ function aboutCard(question) {
   return window.About ? About.card(question) : "";
 }
 
+/* An answer is a reply, not a dossier.
+ *
+   Both engines answer the same questions and they did not look like the same
+   application doing it. The agent writes a paragraph, hangs its sources on a
+   disclosure and stops. The rules built a column of bordered cards - a number
+   the size of a headline, the spread, the sources as a grid of cards, what
+   the figures do not settle, the reference entry, the related entries, the
+   related calculators - so the same question answered twice produced a chat
+   reply one way and a printed report the other, and scrolling past six cards
+   to reach the next question is not a conversation.
+
+   Everything that was in those cards is still here. What changed is which of
+   it is on screen when the answer arrives: the answer, in sentences, and the
+   one picture that shows the spread behind it. The rest is one line away.
+
+   FOLD marks a block as supporting rather than answering. It is a prefix on
+   the string rather than a second array because every branch builds its
+   blocks in order and that order is the reading order; tagging in place keeps
+   it, where two arrays would have to be interleaved again by hand. */
+const FOLD = "\u0000fold\u0000";
+let pendingFold = "";
+
+function assemble(blocks, a) {
+  const main = [], more = [];
+  for (const b of blocks) {
+    const t = String(b || "");
+    if (t.startsWith(FOLD)) { if (t.slice(FOLD.length).trim()) more.push(t.slice(FOLD.length)); }
+    else if (t.trim()) main.push(t);
+  }
+  pendingFold = more.length
+    ? `<details class="disclose"><summary>What this rests on
+        <svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></summary>
+        <div class="inner2">${more.join("")}</div></details>`
+    : "";
+  return leadProse(a) + main.join("");
+}
+
+/* The answer in sentences, which is the same sentences it says out loud.
+ *
+   Written once rather than twice on purpose. The spoken answer had to be
+   written anyway, it already states the figure, the middle half and the
+   caveat that the median is true of no single sample, and a screen version
+   maintained separately is a screen version that disagrees with the voice by
+   next month. What it leaves off is the spoken suggestion of what to ask
+   next: out loud that is the only way to offer it, and in print it sits
+   directly above the buttons that do the same thing. */
+function leadProse(a) {
+  const text = String(spokenAnswer(a, { bare: true }) || "").trim();
+  if (!text) return "";
+  // Two paragraphs at most. The caveat - that these are not measurements of
+  // one material - is the half a reader skips, and it skips more easily out
+  // of the back of a six-sentence block.
+  const sent = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const head = sent.slice(0, 2).join(" ");
+  const rest = sent.slice(2).join(" ");
+  return `<div class="prose"><p>${esc(head)}</p>${
+    rest ? `<p>${esc(rest)}</p>` : ""}</div>`;
+}
+
 function renderAnswer(a) {
   // Cleared first: a stale list from the previous answer offered out loud
   // would be a suggestion about somebody else's question.
   lastFollowups = [];
+  // Cleared before, not only after: the branch that builds it is the branch
+  // that sets it, and a branch that returns without calling assemble - the
+  // refusal does - would otherwise hand this answer the previous answer's
+  // evidence.
+  pendingFold = "";
   const out = renderAnswerBody(a);
   if (askedToSee && !diagramPlaced) {
     out.html += `<div class="card"><h3>${esc(seeTitle)}</h3>`
       + diagramHole(askedToSee, null, true) + `</div>`;
   }
+  // After the drawing, before the suggestions: a picture somebody asked to
+  // see belongs with the answer, and the evidence belongs under both.
+  out.html += pendingFold; pendingFold = "";
   out.html += nextQuestions(a);
   return out;
 }
@@ -2958,6 +3038,12 @@ function renderAnswerBody(a) {
     askedToSee = wantsPicture
       ? (Diagrams.pick(a.question) || "lattice") : null;
     if (wantsPicture) seeTitle = "One of the three, drawn now";
+    /* The one answer that is not folded, and the one that does not get a
+       paragraph in front of it. Everywhere else the card behind the
+       disclosure supports an answer that is already on screen; here the card
+       IS the answer - it is what shows when there is no agent to ask - so
+       putting it away leaves two sentences and a line to open, and leading
+       with a paragraph that says the same thing prints it twice. */
     return { html: aboutCard(a.question), refs: refSeq };
   }
   refSeq = [];
@@ -3002,7 +3088,7 @@ function renderAnswerBody(a) {
        though that answered "what is graphene used for" overstated it by a
        mile: it is where published measurements are concentrated, which is a
        fact about the literature rather than about the world. */
-    blocks.push(`<div class="headline"><div class="lbl">what this library has measurements for</div>
+    blocks.push(FOLD + `<div class="headline"><div class="lbl">what this library has measurements for</div>
       <div class="big">${a.groups.length}<u>areas</u></div>
       <div class="sub">across ${a.papers.toLocaleString("en-GB")} papers &middot; this is
         where the published measurements in here are concentrated, which is not the
@@ -3013,7 +3099,7 @@ function renderAnswerBody(a) {
        elsewhere in here, which span orders of magnitude and are drawn as
        positions on a scale instead. One colour: the length is the whole
        message and painting the long ones differently says it twice. */
-    blocks.push(`<div class="card"><h3>Where the measurements are</h3>
+    blocks.push(FOLD + `<div class="card"><h3>Where the measurements are</h3>
       <ul class="uses">${a.groups.map((g, i) => `<li style="--i:${i}">
         <div class="u-h"><b>${esc(g.name)}</b>
           <span class="u-n">${g.n.toLocaleString("en-GB")}</span></div>
@@ -3023,12 +3109,12 @@ function renderAnswerBody(a) {
         measured its sample on, so this is what the literature in here studies rather
         than what graphene could in principle be used for. The properties under each
         are the ones measured most often there.</p></div>`);
-    return { html: blocks.join(""), refs: refSeq };
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   if (a.kind === "concept") {
     const c = a.concept;
-    blocks.push(defCard(c));
+    blocks.push(FOLD + defCard(c));
 
     /* A definition of a thing nobody has seen is a definition they cannot
        use. The drawing is chosen from what was asked and what the entry is
@@ -3060,25 +3146,25 @@ function renderAnswerBody(a) {
           sheet and a polymer composite are both graphene and sit orders of magnitude apart.</p></div>`);
     }
     if (a.measurements.length) {
-      blocks.push(`<div class="card"><h3>What the measurements say about this</h3>
+      blocks.push(FOLD + `<div class="card"><h3>What the measurements say about this</h3>
         <div class="srcs">${a.measurements.map((r) => srcCard(r, refFor(r))).join("")}</div></div>`);
     }
     if (a.papers.length) {
-      blocks.push(`<div class="csec"><h3>Papers in the library on this</h3>
+      blocks.push(FOLD + `<div class="csec"><h3>Papers in the library on this</h3>
         ${a.papers.map((p) => `<button class="cpaper" data-pass="${esc(p.i)}">
           <b>${esc(p.t || "")}</b><span>${esc(p.j || "")} \u00b7 ${p.y || ""}</span></button>`).join("")}</div>`);
     }
     if (a.calculators.length) {
-      blocks.push(`<div class="csec"><h3>Related calculators</h3><div class="crel">
+      blocks.push(FOLD + `<div class="csec"><h3>Related calculators</h3><div class="crel">
         ${a.calculators.map((k) => `<button data-calc="${esc(k.name)}">${esc(k.label)}</button>`).join("")}
         </div></div>`);
     }
     if (a.related.length) {
-      blocks.push(`<div class="csec"><h3>Related entries</h3><div class="crel">
+      blocks.push(FOLD + `<div class="csec"><h3>Related entries</h3><div class="crel">
         ${a.related.map((r) => `<button data-concept="${esc(r.slug)}">${esc(r.title)}</button>`).join("")}
         </div></div>`);
     }
-    return { html: blocks.join(""), refs: refSeq };
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   if (a.kind === "calculation") {
@@ -3091,7 +3177,7 @@ function renderAnswerBody(a) {
     if (a.context) {
       const pct = a.context.values.filter((v) => v <= (a.calc.inputs.capacity_mah_g || 0)).length
         / a.context.n * 100;
-      blocks.push(`<div class="card"><h3>How that input compares with the library</h3>
+      blocks.push(FOLD + `<div class="card"><h3>How that input compares with the library</h3>
         ${spreadHole({ ...a.context, unit: "mAh/g", label: "specific capacity",
           mark: a.calc.inputs.capacity_mah_g
             ? { value: a.calc.inputs.capacity_mah_g, label: "yours" } : null }, true)}
@@ -3100,17 +3186,17 @@ function renderAnswerBody(a) {
           ${a.calc.inputs.capacity_mah_g ? `Your ${fmt(a.calc.inputs.capacity_mah_g, 0)} mAh/g sits above
           ${fmt(pct, 0)}% of them.` : ""}</p></div>`);
     }
-    blocks.push(`<div class="gap">This figure comes from the formula above, not from any
+    blocks.push(FOLD + `<div class="gap">This figure comes from the formula above, not from any
       paper. The library is used only for the comparison.</div>`);
-    return { html: blocks.join(""), refs: [] };
+    return { html: assemble(blocks, a), refs: [] };
   }
 
   if (a.kind === "passages") {
-    blocks.push(`<div class="prose"><p>No comparable numbers were extracted for this question.
+    blocks.push(FOLD + `<div class="prose"><p>No comparable numbers were extracted for this question.
       ${a.passages.length} papers discuss it directly, quoted below exactly as written.</p></div>`);
     blocks.push(`<div class="srcs">${a.passages.map((p) =>
       passageCard(p, refForPassage(p))).join("")}</div>`);
-    return { html: blocks.join(""), refs: refSeq };
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   const papers = new Set(a.rows.map((r) => r.openalex_id)).size;
@@ -3121,7 +3207,7 @@ function renderAnswerBody(a) {
     const items = a.groups.map((g, i) => ({ name: g.name, value: g.median, n: g.n,
       p25: g.p25, p75: g.p75, highlight: i === 0 }));
     const best = a.groups[0];
-    blocks.push(`<div class="headline"><div class="lbl">highest median ${esc(a.label)}</div>
+    blocks.push(FOLD + `<div class="headline"><div class="lbl">highest median ${esc(a.label)}</div>
       <div class="big txt">${esc(best.name)}</div>
       <div class="sub"><b>${fmt(best.median, 1)} ${esc(a.unit)}</b> across ${best.n} measurements
         &middot; middle half ${fmt(best.p25, 0)}–${fmt(best.p75, 0)}</div></div>`);
@@ -3131,16 +3217,16 @@ function renderAnswerBody(a) {
         shown.</p></div>`);
     const cites = a.groups.slice(0, 4).flatMap((g) =>
       topRows(a.rows.filter((r) => r.material_system === g.name), a.field, 1));
-    blocks.push(`<div class="srcs">${cites.map((r) => srcCard(r, refFor(r))).join("")}</div>`);
-    blocks.push(gapBlock(a, papers, flagged, years));
-    return { html: blocks.join(""), refs: refSeq };
+    blocks.push(FOLD + `<div class="srcs">${cites.map((r) => srcCard(r, refFor(r))).join("")}</div>`);
+    blocks.push(FOLD + gapBlock(a, papers, flagged, years));
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   if (a.kind === "trend") {
     const pts = a.years.map((y) => ({ name: y.name, value: y.median, n: y.n }));
     const first = pts[0], last = pts[pts.length - 1];
     const change = ((last.value - first.value) / first.value) * 100;
-    blocks.push(`<div class="headline"><div class="lbl">${esc(a.label)}, ${first.name} to ${last.name}</div>
+    blocks.push(FOLD + `<div class="headline"><div class="lbl">${esc(a.label)}, ${first.name} to ${last.name}</div>
       <div class="big">${change >= 0 ? "+" : ""}${fmt(change, 0)}<u>%</u></div>
       <div class="sub">median moved from <b>${fmt(first.value, 0)}</b> to
         <b>${fmt(last.value, 0)} ${esc(a.unit)}</b></div></div>`);
@@ -3148,10 +3234,10 @@ function renderAnswerBody(a) {
       ${trendline(pts, a.unit, `Median ${a.label} by year`)}
       <p class="sub" style="margin:12px 0 0">Each point is the median of that year's
         measurements. A year with few papers moves a long way on little evidence.</p></div>`);
-    blocks.push(`<div class="srcs">${topRows(a.rows, a.field, 4)
+    blocks.push(FOLD + `<div class="srcs">${topRows(a.rows, a.field, 4)
       .map((r) => srcCard(r, refFor(r))).join("")}</div>`);
-    blocks.push(gapBlock(a, papers, flagged, years));
-    return { html: blocks.join(""), refs: refSeq };
+    blocks.push(FOLD + gapBlock(a, papers, flagged, years));
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   if (a.kind === "property") {
@@ -3159,29 +3245,16 @@ function renderAnswerBody(a) {
     const scope = a.application ? ` in ${a.application}s` : a.material ? ` for ${a.material}` : "";
     /* One median over every shape of sample is true of none of them. Where
        the library can tell them apart and they disagree by more than a
-       factor of three, the headline says so rather than making a reader
-       find it further down the page. */
-    const cav = spreadCaveat(a);
-    const sp = cav && cav.forms ? cav.forms : null;
-    const ends = sp ? [sp.high, sp.low] : null;
-    const split = !!sp;
-    blocks.push(`<div class="headline"><div class="lbl">median ${esc(f.label.toLowerCase())}${esc(scope)}</div>
-      <div class="big">${sig(s.median)}<u>${esc(f.unit)}</u></div>
-      <div class="sub">across the measurements in the library
-        &middot; middle half <b>${sig(s.p25)}&ndash;${sig(s.p75)}</b>
-        &middot; full range ${sig(s.min)}&ndash;${sig(s.max)} ${esc(f.unit)}</div>
-      ${split ? `<div class="sub warnline">That one figure is an average over
-        very different samples. Measured <b>${esc(ends[0].name)}</b> it is
-        <b>${sig(ends[0].median)} ${esc(f.unit)}</b>; <b>${esc(ends[1].name)}</b>
-        it is <b>${sig(ends[1].median)}</b>. Which one you want depends on what
-        you are building.</div>` : ""}
-      ${cav && cav.spread ? `<div class="sub warnline">These measurements span
-        <b>${cav.spread.decades} orders of magnitude</b>, from
-        ${sig(cav.spread.min)} to ${sig(cav.spread.max)} ${esc(f.unit)}: a
-        suspended sheet and the same carbon in a resin are both reported here,
-        and they are not one material. The median above is true of no single
-        sample &mdash; take the figure for the shape you mean.</div>` : ""}
-      <div class="spreadwrap" data-spread="property"></div></div>`);
+       factor of three, that is said before the figure rather than left for
+       a reader to find further down - spokenAnswer works it out with
+       spreadCaveat and leads with it, on screen and out loud both. */
+    /* No headline here any more. It carried the median, the middle half,
+       the full range and the two caveats, and every one of those is now in
+       the sentences above it - printed twice, once the size of a poster.
+       Its one remaining job was a spread slot reading data-spread="property",
+       which indexes nothing in spreadSeq, so drawSpreads has been deleting
+       it on arrival for as long as it has existed. `split` and `ends` are
+       still read below. */
 
     /* The shape of the sample before what it was built for: a sheet and a
        composite differ by orders of magnitude, and an application only
@@ -3224,7 +3297,7 @@ function renderAnswerBody(a) {
     }
 
     if (a.byForm.length >= 2 && a.byApp.length >= 2) {
-      blocks.push(`<div class="card"><h3>By what it was measured on</h3>
+      blocks.push(FOLD + `<div class="card"><h3>By what it was measured on</h3>
         ${rangeHole(a.byApp.map((g) => ({ name: g.name, value: g.median,
            n: g.n, p25: g.p25, p75: g.p75 })), f.unit,
            `${f.label} by what it was measured on`, true)}
@@ -3232,7 +3305,7 @@ function renderAnswerBody(a) {
           what the material was for, rather than what shape it was in.</p></div>`);
     }
 
-    blocks.push(`<div class="srcs">${a.top.slice(0, 4)
+    blocks.push(FOLD + `<div class="srcs">${a.top.slice(0, 4)
       .map((r) => propCard(r, refForProp(r))).join("")}</div>`);
     /* What the quantity is, under what it measured. A question naming a
        material and a property is answered with the figures - but a reader
@@ -3242,25 +3315,21 @@ function renderAnswerBody(a) {
        already had their answer. */
     if (a.concept) {
       const c = a.concept;
-      blocks.push(defCard(c, 2));
+      blocks.push(FOLD + defCard(c, 2));
     }
-    blocks.push(`<div class="gap"><h3>What this does not settle</h3><p>
+    blocks.push(FOLD + `<div class="gap"><h3>What this does not settle</h3><p>
       ${a.flagged ? `${a.flagged} of these were flagged by a check and are excluded from the
         figures above; they stay visible under Measurements. ` : ""}Every figure was read from one
       sentence of one abstract, so the measurement conditions &mdash; temperature, sample
       thickness, whether the sheet was suspended or supported &mdash; are only whatever that
       sentence happened to state. Open any card to read it.</p></div>`);
-    return { html: blocks.join(""), refs: refSeq };
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   /* quantitative */
   const p = a.primary;
   if (p) {
-    blocks.push(`<div class="headline"><div class="lbl">median ${esc(p.label)} &middot; ${esc(subject(a.facets))}</div>
-      <div class="big">${fmt(p.median, p.median < 10 ? 2 : 0)}<u>${esc(p.unit)}</u></div>
-      <div class="sub">across the measurements in the library
-        &middot; middle half <b>${fmt(p.p25, 0)}–${fmt(p.p75, 0)}</b>
-        &middot; full range ${fmt(p.min, 0)}–${fmt(p.max, 0)} ${esc(p.unit)}</div></div>`);
+    // Said in the sentences above, the same as a property answer.
     blocks.push(`<div class="grid2">
       <div class="card"><h3>How the measurements are spread</h3>
         ${spreadHole({ values: p.values, min: p.min, max: p.max, median: p.median,
@@ -3282,17 +3351,16 @@ function renderAnswerBody(a) {
           ${esc(here)}.</p></div>`);
     }
   } else {
-    blocks.push(`<div class="headline"><div class="lbl">${esc(subject(a.facets))}</div>
-      <div class="big">${a.rows.length}<u>measurements</u></div>
-      <div class="sub">none of them state the quantity you asked about</div></div>`);
-    if (a.secondary.length) blocks.push(`<div class="card"><h3>What these papers do report</h3>
+    // "I found matching measurements, but none of them state the figure you
+    // asked for" is the first thing on screen now, in words.
+    if (a.secondary.length) blocks.push(FOLD + `<div class="card"><h3>What these papers do report</h3>
       <div class="metrics">${a.secondary.map(metricCard).join("")}</div></div>`);
   }
   const field = p ? p.field : "specific_capacity_mah_g";
-  blocks.push(`<div class="srcs">${topRows(a.rows, field, 5)
+  blocks.push(FOLD + `<div class="srcs">${topRows(a.rows, field, 5)
     .map((r) => srcCard(r, refFor(r))).join("")}</div>`);
-  blocks.push(gapBlock(a, papers, flagged, years));
-  return { html: blocks.join(""), refs: refSeq };
+  blocks.push(FOLD + gapBlock(a, papers, flagged, years));
+  return { html: assemble(blocks, a), refs: refSeq };
 }
 
 function gapBlock(a, papers, flagged, years) {
@@ -3658,13 +3726,36 @@ const NUMERIC_KINDS = ["quantitative", "comparison", "trend", "calculation", "pr
 function worthEscalating(a) {
   if (a.wanted === "blocked") return false;        // the agent would refuse too
 
+  /* A question about this tool goes to the agent, always.
+   *
+   * The rules can recognise that somebody is asking about the tool rather
+   * than about graphene, and that is the whole of what they can do: every
+   * such question gets the one card, because one card is what a rule has.
+   * So "what do you do" and "what are your capabilities" and "can you read
+   * my PDF" and "how recent is this" all came back as the same block of
+   * text, which reads as a tool that has not understood the question -
+   * exactly the impression this card was added to prevent.
+   *
+   * The agent has describe_self and can answer the question that was asked.
+   * Where there is no agent to ask, the handover falls through and the card
+   * is painted after all, which is the branch that already exists. */
+  if (a.kind === "about") return true;
+
   if (a.kind === "refused") {
     if (a.reason === "could not be computed") return true;
-    // Nothing matched. Worth a second opinion only if the question is about
-    // something this library covers at all; otherwise the agent would spend a
-    // call to reach the same refusal.
-    return a.reason === "is not covered by the stored papers"
-        && mentionsDomain(a.question);
+    /* Nothing matched. This used to hand over only when the question named
+     * something the library covers, on the reasoning that the agent would
+     * spend a call to reach the same refusal.
+     *
+     * It reaches a different one. "Not in the library" is the right answer
+     * to "what is the capacity of lithium titanate" and the wrong answer to
+     * "who is the prime minister of India" - the second is not a gap in the
+     * library, it is a question that was never about the library, and
+     * answering it with a dead-end card about stored papers makes the tool
+     * look broken rather than focused. The agent can say what it knows in a
+     * sentence and point back at what this is for, which is what a person
+     * sitting at the desk would do. */
+    return a.reason === "is not covered by the stored papers";
   }
 
   /* Where the measurements are is not what the material is for.
@@ -3712,10 +3803,19 @@ function worthEscalating(a) {
 
 /* Say which near miss triggered the handoff, in the reader's terms. */
 function escalationReason(a) {
+  if (a.kind === "about") {
+    return "That is a question about this tool, and the agent can answer the "
+         + "one actually asked.";
+  }
   if (a.kind === "refused") {
-    return a.reason === "could not be computed"
-      ? "The rules could not work that calculation out."
-      : "Nothing in the stored papers matched closely enough by rule.";
+    if (a.reason === "could not be computed")
+      return "The rules could not work that calculation out.";
+    // Two different misses wearing one sentence. Saying "nothing in the
+    // stored papers matched" about a question that was never about the
+    // stored papers is the dead-end card again, in smaller type.
+    return mentionsDomain(a.question)
+      ? "Nothing in the stored papers matched closely enough by rule."
+      : "That is outside what the library holds, so the agent is taking it.";
   }
   if (a.wanted === "mechanism") {
     return "That asks why something happens, and rules can only match and count.";
@@ -5200,6 +5300,11 @@ async function askAgent(question, opts = {}) {
           const v = ev.verification || {};
           const refs = agentRefs(ev.text);
           const clean = v.clean;
+          /* An answer about this tool, or about something the library was
+             never going to hold, reads no papers - so "every figure traced
+             to a source" is a claim about sources it never had. The report
+             says whether it was checked; the badge says the same. */
+          const checked = v.checked !== false;
           out.innerHTML =
             `<div class="prose">${md(ev.text, refs)}</div>`
             + (ev.figures || []).map((f) =>
@@ -5212,8 +5317,9 @@ async function askAgent(question, opts = {}) {
             + `<div class="acts">
                  <button class="btn" data-save>Save to notebook</button>
                  ${ev.replayed ? `<span class="badge-v">Replayed, identical to before</span>` : ""}
-                 <span class="badge-v ${clean ? "ok" : "warn"}">${clean
-                   ? "Every figure traced to a source"
+                 <span class="badge-v ${!checked ? "" : clean ? "ok" : "warn"}">${
+                   !checked ? "Answered without the library"
+                   : clean ? "Every figure traced to a source"
                    : `${(v.numbers_unsupported || []).length} figure(s) unverified`}</span>
                  <span class="dim">${ev.rounds} steps · ${ev.seconds}s</span></div>`;
           label.textContent = `Worked for ${ev.seconds}s across ${ev.rounds} steps`;

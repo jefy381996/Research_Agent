@@ -203,7 +203,10 @@ async function open(browser) {
   await sleep(4000);
   const beside = await page.evaluate(() => {
     const s = document.querySelector(".minestrip");
-    return { library: !!document.querySelector(".headline:not(.mine)"),
+    /* The library's answer opens with its own paragraph now rather than a
+       headline the size of a poster - their figures still arrive as a strip
+       beside it, which is the thing being checked. */
+    return { library: !!document.querySelector(".out > .prose"),
              strip: !!s, cards: s ? s.querySelectorAll(".mcard").length : 0 };
   });
   check("their figures sit beside a library answer, not inside it",
