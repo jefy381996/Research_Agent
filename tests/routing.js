@@ -390,6 +390,68 @@ const ROUTES = [
       `first spoken figure ${first}, pooled median ${caveat.median}`);
   }
 
+  /* ── and a wide spread is stated, in both versions, for every family ──
+   *
+     The check above names one family. This one is the rule across all of
+     them, because naming the shapes was not enough on its own.
+
+     Young's modulus is reported here from 0.0001 to 950 GPa. The two shapes
+     with enough rows to be named were a film at 9.5 and a composite at
+     1.75, so the caveat read as a tight bracket between them - precise, and
+     wrong by three orders of magnitude for the material somebody asking
+     "Young's modulus of graphene" has in mind. Tensile strength had no
+     caveat at all: it runs from 0.25 to 134,000 MPa, and its two named
+     shapes happened to sit within a quarter of each other, so the trigger
+     never fired and the headline read 117 MPa, which is a composite's
+     number. A caveat that looks precise and is not is worse than none.
+
+     So: wherever the measurements of a family span three orders of
+     magnitude or more, both the card and the spoken answer have to say so.
+     Three rather than two because real quantities do vary that much - a
+     foam and a sheet genuinely differ by that - and saying so is the point
+     rather than the exception. */
+  const SPREADS = await page.evaluate(() => {
+    const fams = (DATA.property_families || []).map((f) => f.label);
+    return fams.map((label) => {
+      const a = buildAnswer(`${label} of graphene`);
+      if (!a || a.kind !== "property" || !a.stats) return { label, skipped: true };
+      const s = a.stats;
+      const decades = s.min > 0 && s.max > s.min
+        ? Math.log10(s.max / s.min) : 0;
+      const shown = renderAnswer(a).html.replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+      const spoken = spokenAnswer(a) || "";
+      /* The range has to be stated as a range, so both ends are looked for
+         rather than a form of words that could be written without them. */
+      const ends = [s.min, s.max].map((v) => sig(v));
+      return { label, decades, n: s.n,
+               cardSaysSpan: /orders of magnitude/i.test(shown),
+               cardHasEnds: ends.every((e) => shown.includes(e)),
+               spokenSaysRange: ends.every((e) => spoken.includes(e))
+                 || /orders of magnitude/i.test(spoken),
+               spokenLen: spoken.length };
+    });
+  });
+  const wide = SPREADS.filter((r) => !r.skipped && r.decades >= 3);
+  const silentCard = wide.filter((r) => !(r.cardSaysSpan && r.cardHasEnds));
+  check(`a spread of three decades or more is stated on screen (${wide.length} families)`,
+    wide.length > 0 && silentCard.length === 0,
+    silentCard.map((r) => `${r.label}: ${r.decades.toFixed(1)} decades, unstated`)
+      .join(" | ") || `${wide.length} wide families`);
+  const silentVoice = wide.filter((r) => !r.spokenSaysRange);
+  check("and said out loud as well, which is where it used to be dropped",
+    silentVoice.length === 0,
+    silentVoice.map((r) => `${r.label}: ${r.spokenLen} characters, no range`)
+      .join(" | "));
+  /* And the converse, so the warning keeps meaning something: a family
+     whose measurements agree is not told it spans orders of magnitude. */
+  const narrow = SPREADS.filter((r) => !r.skipped && r.decades < 3);
+  const overWarned = narrow.filter((r) => r.cardSaysSpan);
+  check("while a family whose measurements agree is not warned about",
+    overWarned.length === 0,
+    overWarned.map((r) => `${r.label}: ${r.decades.toFixed(1)} decades, warned`)
+      .join(" | "));
+
   /* ── the question is answered in the quantity it asked about ───────
    *
      "Capacity retention by year for silicon anodes" came back as a chart of
@@ -482,6 +544,121 @@ const ROUTES = [
   check("and with no material named, the definition still answers - with its numbers",
     spelling.defKind === "concept" && spelling.defHasNumbers,
     JSON.stringify(spelling));
+
+  /* And the same fault one letter wide, across the Atlantic.
+   *
+     The reference entries are written in American English, so "what is
+     chemical vapour deposition" was refused outright while "chemical vapor
+     deposition" was answered from an entry that was there all along - and
+     so was "what is CVD", because the abbreviation expands to the American
+     spelling. A question refused over a letter reads as a library that does
+     not hold the subject, and this field is full of these words. */
+  const BRITISH = [
+    ["What is chemical vapour deposition?", "What is chemical vapor deposition?"],
+    ["what is CVD?", "What is chemical vapor deposition?"],
+    ["sulphur doped graphene", "sulfur doped graphene"],
+    ["what is ionisation energy", "what is ionization energy"],
+  ];
+  const spellings = await page.evaluate((pairs) => pairs.map(([brit, amer]) => {
+    const a = buildAnswer(brit), b = buildAnswer(amer);
+    return { brit, amer, aKind: a.kind, bKind: b.kind,
+             aTitle: (a.concept && a.concept.title) || null,
+             bTitle: (b.concept && b.concept.title) || null };
+  }), BRITISH);
+  const diverged = spellings.filter((r) => r.aKind !== r.bKind
+    || r.aTitle !== r.bTitle);
+  check("a question spelled the British way is the same question",
+    diverged.length === 0,
+    diverged.map((r) => `"${r.brit}" -> ${r.aKind}/${r.aTitle}`
+      + ` but "${r.amer}" -> ${r.bKind}/${r.bTitle}`).join(" | "));
+  /* Parity, not coverage. "Ionisation energy" is refused, and so is
+     "ionization energy", because the library holds no entry for it - that
+     is the right answer to both and asserting otherwise would be asserting
+     what the library ought to contain. What must never differ is the
+     answer between two spellings of one question. The CVD pair is the one
+     that proves something is reachable, because that entry does exist. */
+  const cvd = spellings[0];
+  check("and the entry a British spelling was refused over is reached",
+    cvd.aKind === "concept" && /vapor deposition/i.test(cvd.aTitle || ""),
+    `${cvd.aKind} / ${cvd.aTitle}`);
+
+  /* An entry the encyclopaedia filed under another name.
+   *
+     "Graphene oxide" is seeded, fetched, and comes back titled "Graphite
+     oxide" - the article it redirects to. So the entry was here all along,
+     and the questions that want it reached the entry for graphene instead,
+     which is a different material: a wrong definition rather than none. */
+  const oxide = await page.evaluate(() => {
+    const qs = ["what is graphene oxide", "what is reduced graphene oxide",
+                "what is rGO", "what is graphite oxide"];
+    return {
+      entries: qs.map((q) => {
+        const a = buildAnswer(q);
+        return { q, kind: a.kind, title: (a.concept && a.concept.title) || null };
+      }),
+      /* And the alias must not swallow a question about measurements of
+         those membranes, which is what it would do if it were applied
+         where the question is routed rather than where it is matched. */
+      membrane: (() => {
+        const a = buildAnswer("water permeance of graphene oxide membranes");
+        return { kind: a.kind, family: a.family && a.family.key };
+      })(),
+    };
+  });
+  const wrongEntry = oxide.entries.filter((e) =>
+    e.kind !== "concept" || !/graphite oxide/i.test(e.title || ""));
+  check("the oxide entry is reached by the names people use for it",
+    wrongEntry.length === 0,
+    wrongEntry.map((e) => `"${e.q}" -> ${e.kind}/${e.title}`).join(" | "));
+  check("and a question about measuring those membranes is still that",
+    oxide.membrane.kind === "property"
+      && oxide.membrane.family === "water_permeance",
+    JSON.stringify(oxide.membrane));
+
+  /* Asking how something turned out is not asking what it is.
+   *
+     "How did Si/graphene cell run 14 perform?" came back as the entry for
+     graphene, from a last-resort branch that read the score of the best
+     entry and nothing about the question. It came back confident, so the
+     question was never handed on - and a researcher's own run is the one
+     thing only their own data can answer. Both roads to that branch are
+     gated now, and a question about an outcome must stay escalatable. */
+  const OUTCOME = [
+    "How did Si/graphene cell run 14 perform?",
+    "How did Zr/rGO run 7 perform?",
+    "how did sample 3 behave",
+    "results of batch 12",
+  ];
+  const outcomes = await page.evaluate((qs) => qs.map((q) => {
+    const a = buildAnswer(q);
+    return { q, kind: a.kind,
+             escalatable: typeof worthEscalating === "function"
+               ? worthEscalating(a) : null };
+  }), OUTCOME);
+  const asserted = outcomes.filter((r) => r.kind === "concept");
+  check("a question about how something performed is not given a definition",
+    asserted.length === 0,
+    asserted.map((r) => `"${r.q}" -> ${r.kind}`).join(" | "));
+  /* Open to being answered elsewhere, but only where there is somewhere
+     for it to go. "How did sample 3 behave" and "results of batch 12" name
+     nothing this library holds - no material, no quantity - so they are as
+     unanswerable here as a question about the capital of France, and the
+     agent is held to the same library. Refusing those outright is right.
+     What must not happen is a question that does name the subject being
+     closed off, which is what a confident definition did to it. */
+  const named = outcomes.filter((r) => /graphene|rgo/i.test(r.q));
+  check("and one that names the subject stays open to be answered elsewhere",
+    named.length >= 2 && named.every((r) => r.escalatable !== false),
+    named.filter((r) => r.escalatable === false)
+      .map((r) => `"${r.q}"`).join(" | "));
+  /* While "how does it work" is a question about a thing and still is. */
+  const howWorks = await page.evaluate(() => {
+    const a = buildAnswer("how does chemical vapour deposition work");
+    return { kind: a.kind, title: (a.concept && a.concept.title) || null };
+  });
+  check("while asking how something works still reaches its entry",
+    howWorks.kind === "concept" && /vapor deposition/i.test(howWorks.title || ""),
+    JSON.stringify(howWorks));
 
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 

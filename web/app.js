@@ -202,7 +202,13 @@ const stem = (t) => {
 };
 const terms = (q) => {
   const seen = new Set(), out = [];
-  (q.toLowerCase().match(/[a-z0-9][a-z0-9\-\/]+/g) || []).forEach((t) => {
+  /* Normalised here as well as where the question is read, because this is
+     what scores a question against the library's own vocabulary, and a word
+     the vocabulary does not recognise sends the whole question down another
+     branch: "sulphur doped graphene" was answered with the entry for
+     graphene while "sulfur doped graphene" got the papers that discuss it.
+     Every decision that counts words now counts the same words. */
+  (spellings(q.toLowerCase()).match(/[a-z0-9][a-z0-9\-\/]+/g) || []).forEach((t) => {
     if (GENERIC.has(t) || t.length <= 2) return;
     const r = stem(t);
     if (GENERIC.has(r) || seen.has(r)) return;
@@ -286,16 +292,90 @@ const SHORT_FOR = [
   [/\bpani\b/g, "polyaniline"],
 ];
 
-function spellOut(text) {
+/* British spellings, mapped towards the ones the entries use.
+ *
+   The reference entries come from an encyclopaedia written in American
+   English, so "what is chemical vapour deposition" matched nothing and was
+   refused, while "chemical vapor deposition" was answered from an entry
+   that had been there all along - and so was "what is CVD", because the
+   abbreviation above expands to the American spelling. A question refused
+   over a letter reads as a library that does not hold the subject.
+
+   The same fault as the apostrophe in "Young's modulus", and the fix is
+   the same shape: normalise before matching rather than hold a second
+   spelling of every title. One direction only, towards the entries, and
+   only the words that actually turn up in this field. */
+const SPELLINGS = [
+  [/vapour/g, "vapor"], [/sulphur/g, "sulfur"], [/sulphate/g, "sulfate"],
+  [/sulphide/g, "sulfide"], [/aluminium/g, "aluminum"], [/caesium/g, "cesium"],
+  [/fibre/g, "fiber"], [/centre/g, "center"], [/metres/g, "meters"],
+  [/metre/g, "meter"], [/litres/g, "liters"], [/litre/g, "liter"],
+  [/colour/g, "color"], [/behaviour/g, "behavior"], [/favour/g, "favor"],
+  [/ionisation/g, "ionization"], [/ionise/g, "ionize"],
+  [/polarisation/g, "polarization"], [/oxidis/g, "oxidiz"],
+  [/crystallis/g, "crystalliz"], [/stabilis/g, "stabiliz"],
+  [/catalys(?=e|ed|ing)/g, "catalyz"], [/analys(?=e|ed|ing)/g, "analyz"],
+  [/modelling/g, "modeling"], [/defence/g, "defense"],
+];
+
+/* The letter-level normalisation on its own, because it has to happen
+   earlier than the rest.
+ *
+   Applied only inside the concept search, it half-fixed the fault and made
+   a new one: "sulphur doped graphene" reached the entry for graphene while
+   "sulfur doped graphene" was answered with the passages that discuss it -
+   the same question, two kinds of answer, and the British spelling got the
+   wrong one. The routing that chooses between them reads the question
+   itself, not the concept search's copy of it, so it has to see the same
+   letters. Normalised once, where the question is first read, and every
+   decision after that is made on one spelling. */
+function spellings(text) {
   let t = String(text || "");
+  for (const [re, to] of SPELLINGS) t = t.replace(re, to);
+  return t;
+}
+
+function spellOut(text) {
+  let t = spellings(text);
   for (const [re, full] of SHORT_FOR) t = t.replace(re, full);
   return t;
 }
 
+/* What the encyclopaedia filed under another name.
+ *
+   "Graphene oxide" is seeded and fetched, and what comes back is titled
+   "Graphite oxide" - the article it redirects to. The entry is here, filed
+   correctly under graphene and carbon materials, and nobody asking for
+   graphene oxide could reach it: "what is graphene oxide" was answered with
+   the entry for graphene, which is a different material, and "what is
+   reduced graphene oxide" with passages and no definition at all. Answering
+   about the wrong material is worse than saying nothing.
+
+   Applied only where a question is matched against the entries, never where
+   it is routed, so "water permeance of graphene oxide membranes" is still a
+   question about measurements of those membranes. The card names the entry
+   it used and links to the article, so a reader sees which one answered. */
+const SAME_ENTRY = [
+  [/\breduced graphene oxide\b/g, "graphite oxide"],
+  [/\bgraphene oxide\b/g, "graphite oxide"],
+];
+
 function conceptQuery(q) {
   let t = String(q).toLowerCase().replace(/[?.!]+\s*$/, "").trim();
   for (let i = 0; i < 4; i++) t = t.replace(STRIP, "").trim();
-  return spellOut(t);
+  t = spellOut(t);
+  /* Only where the question is essentially the name itself.
+   *
+     An alias rewrites what a question is about, which is safe for "what is
+     graphene oxide" and was not safe at all for "how did Zr/rGO run 7
+     perform": that one became a question about graphite oxide, matched the
+     entry strongly, and so the library no longer came up short - which is
+     what hands a question over to the researcher's own data. Somebody
+     asking how their own run went got an encyclopaedia entry instead of
+     their run. Four words is the whole of a name and none of a sentence. */
+  if (t.split(/\s+/).filter(Boolean).length <= 4)
+    for (const [re, to] of SAME_ENTRY) t = t.replace(re, to);
+  return t;
 }
 
 /* Whole-word containment. Plain substring matching made "melting point of
@@ -319,7 +399,9 @@ function findConcepts(question, limit = 5) {
   if (!q) return [];
   const scored = [];
   for (const c of DATA.concepts) {
-    const title = c.title.toLowerCase();
+    // Normalised the same way as the question, so an entry titled either
+    // way is reachable from a question spelled either way.
+    const title = spellOut(c.title.toLowerCase());
     const tt = terms(title);
     let score = 0;
     // Containment alone is far too loose: "what capacity do silicon graphene
@@ -430,7 +512,7 @@ function usesAnswer(question, u) {
 }
 
 function understand(question) {
-  const low = " " + question.toLowerCase() + " ";
+  const low = " " + spellings(question.toLowerCase()) + " ";
   const facets = {
     partner: match1(V.partner, low), graphene_form: match1(V.graphene_form, low),
     battery_type: match1(V.battery_type, low), electrode_role: match1(V.electrode_role, low),
@@ -564,7 +646,7 @@ function myAnswer(question) {
   if (!rows.length && !props.length) return null;
 
   const u = understand(question);
-  const low = question.toLowerCase();
+  const low = spellings(question.toLowerCase());
   const fam = matchProperty(low);
   const qterms = terms(question).filter((w) => !UNSPECIFIC.has(w));
 
@@ -770,6 +852,48 @@ function formSplit(a) {
   return { high, low };
 }
 
+/* Why one median is not the answer - by the shapes where they explain it,
+   and by the sheer spread where they do not.
+ *
+   The shape test alone missed the worst case in the library. Tensile
+   strength is reported from 0.25 to 134,000 MPa, and the two shapes with
+   enough rows to count happened to sit within a quarter of each other, so
+   nothing was said at all: the headline read 117 MPa for graphene, which is
+   a composite's number, while the measurements of an actual sheet three
+   orders of magnitude above it went unmentioned. Young's modulus had the
+   same shape of fault - 3.5 GPa on screen for a material that is reported
+   at around a thousand.
+
+   A spread of three orders of magnitude is itself the caveat, whether or
+   not the shapes on file explain it. Three rather than two because real
+   quantities do vary: thermal conductivity across a foam and a sheet
+   genuinely covers that much ground, and saying so is the point.
+
+   Both the card and the spoken answer read it from here, for the reason in
+   the note above: a caveat that only appears in the version you can re-read
+   is not a caveat. */
+function spreadCaveat(a) {
+  const forms = formSplit(a);
+  const s = a && a.stats;
+  let spread = null;
+  if (s && s.min > 0 && s.max > s.min) {
+    const decades = Math.log10(s.max / s.min);
+    if (decades >= 3)
+      spread = { decades: Math.floor(decades), min: s.min, max: s.max };
+  }
+  /* Both, where both are true, and not one instead of the other.
+   *
+     Naming the shapes alone was its own kind of misleading on Young's
+     modulus: the two shapes with enough rows to count were a film at 9.5
+     and a composite at 1.75, so the caveat read as a tight bracket between
+     them while the sheet measurements near a thousand - the ones somebody
+     asking about graphene means - went unmentioned, because that group had
+     too few rows to be named. A caveat that looks precise and is not is
+     worse than none. The range is stated whenever it is wide, whether or
+     not the shapes on file explain any of it. */
+  return (forms || spread) ? { forms, spread } : null;
+}
+
 function spokenAnswer(a) {
   const n = (v, d) => fmt(v, d === undefined ? 0 : d);
   /* The suggestion is said at the end of whatever the answer was, in the
@@ -793,13 +917,41 @@ function spokenAnswer(a) {
          the page to the caveat, and the first number they hear is the one
          they will repeat - so it had better be a number that is true of
          some actual sample rather than the midpoint of two populations. */
-      const sp = formSplit(a);
-      if (sp) {
-        return `Published ${f.label.toLowerCase()} depends on the shape of the `
-          + `sample. Measured ${sp.high.name} the median is ${sig(sp.high.median)} `
-          + `${f.unit}; ${sp.low.name}, ${sig(sp.low.median)}. Across every `
-          + `measurement in the library together the median is ${sig(s.median)}, `
-          + `with half between ${sig(s.p25)} and ${sig(s.p75)}.` + next;
+      const cav = spreadCaveat(a);
+      if (cav && cav.forms) {
+        const sp = cav.forms;
+        const lead = `Published ${f.label.toLowerCase()} depends on the shape of `
+          + `the sample. Measured ${sp.high.name} the median is `
+          + `${sig(sp.high.median)} ${f.unit}; ${sp.low.name}, `
+          + `${sig(sp.low.median)}.`;
+        /* The shapes on file do not always reach the ends of what was
+           reported. Young's modulus names a film and a composite, nine and
+           two, while the library also holds sheets near a thousand that had
+           too few rows to be named - so a listener who heard only the two
+           shapes heard a tight bracket that is wrong by three orders of
+           magnitude. Where the spread is that wide it is said out loud too,
+           for the reason the caveat exists at all. */
+        if (cav.spread) {
+          return `${lead} Across everything reported the figures run from `
+            + `${sig(cav.spread.min)} to ${sig(cav.spread.max)}, so no single `
+            + `number covers them; the median of all of them is `
+            + `${sig(s.median)}.` + next;
+        }
+        return `${lead} Across every measurement in the library together the `
+          + `median is ${sig(s.median)}, with half between ${sig(s.p25)} and `
+          + `${sig(s.p75)}.` + next;
+      }
+      if (cav && cav.spread) {
+        const sprd = cav.spread;
+        /* Said before the median, not after it. The first number a listener
+           hears is the one they will repeat, and the median of a population
+           this wide is true of nothing in it. */
+        return `Reported ${f.label.toLowerCase()} here spans ${sprd.decades} orders `
+          + `of magnitude, from ${sig(sprd.min)} to ${sig(sprd.max)} ${f.unit}, so `
+          + `these are not measurements of one material. The median across all `
+          + `of them is ${sig(s.median)} ${f.unit} and half fall between `
+          + `${sig(s.p25)} and ${sig(s.p75)}, but the figure you want depends on `
+          + `which sample you mean.` + next;
       }
       return `Across the measurements in the library, the median `
         + `${f.label.toLowerCase()} is ${sig(s.median)} ${f.unit}. `
@@ -2230,8 +2382,23 @@ function buildAnswer(question) {
      not measure is better served by the entry and the agent than by
      somebody else's numbers. */
   const namesMaterial = /\bgraphene\b|\brgo\b/.test(u.low);
+  /* Asking how something turned out is not asking what it is.
+   *
+     The branch below is taken when a question names no quantity the library
+     indexes, on the grounds that such a question is probably about a thing
+     rather than about a number. A question about how something performed
+     names no quantity either, and it is not about a thing: "How did
+     Si/graphene cell run 14 perform?" was answered with the entry for
+     graphene. Worse than being unhelpful - a confident answer had been
+     produced, so the question was never handed on to the researcher's own
+     data, which was the only thing in the building that could answer it.
+
+     Only the wordings that ask after an outcome. "How does this work" is
+     not one of them and still reaches the entry, which is right. */
+  const asksOutcome = /\bhow\s+(?:did|does|is|was|were|have|has)\b[^?]*\b(?:perform\w*|behav\w*|fare[ds]?|went|hold\s+up|held\s+up|turn\w*\s+out|compare[ds]?)\b|\bresults?\s+(?:of|for|from)\s+\w|\b(?:run|sample|batch|cell|trial)\s+\d+\b/
+    .test(u.low);
   if (strongEnough && ((defQ && !u.wantsCalc) || !wantsNumber)
-      && !(measuredHere && namesMaterial)) {
+      && !(measuredHere && namesMaterial) && !asksOutcome) {
     const c = hits[0];
     // A term the library also measures gets its numbers alongside the
     // definition: "what is thermal conductivity" deserves both.
@@ -2346,7 +2513,15 @@ function buildAnswer(question) {
     }
   }
 
-  if (hits.length && hits[0]._score >= 320) {
+  /* The last resort: an entry that scores well enough, whatever was asked.
+   *
+     It had no sense of the question at all, only of the score, and that is
+     how "How did Si/graphene cell run 14 perform?" came back as the entry
+     for graphene - and came back confident, so it was not handed on to the
+     researcher's own data, which held the only answer. The gate on the
+     branch further up had the same hole and was fixed there; this one is
+     the same fault reached by a different road. */
+  if (hits.length && hits[0]._score >= 320 && !asksOutcome) {
     const c = hits[0];
     return { kind: "concept", question, concept: c, related: hits.slice(1, 5),
       papers: papersAbout(c.title, 4), measurements: measurementsAbout(c.title, 4),
@@ -2863,7 +3038,8 @@ function renderAnswerBody(a) {
        the library can tell them apart and they disagree by more than a
        factor of three, the headline says so rather than making a reader
        find it further down the page. */
-    const sp = formSplit(a);
+    const cav = spreadCaveat(a);
+    const sp = cav && cav.forms ? cav.forms : null;
     const ends = sp ? [sp.high, sp.low] : null;
     const split = !!sp;
     blocks.push(`<div class="headline"><div class="lbl">median ${esc(f.label.toLowerCase())}${esc(scope)}</div>
@@ -2876,6 +3052,12 @@ function renderAnswerBody(a) {
         <b>${sig(ends[0].median)} ${esc(f.unit)}</b>; <b>${esc(ends[1].name)}</b>
         it is <b>${sig(ends[1].median)}</b>. Which one you want depends on what
         you are building.</div>` : ""}
+      ${cav && cav.spread ? `<div class="sub warnline">These measurements span
+        <b>${cav.spread.decades} orders of magnitude</b>, from
+        ${sig(cav.spread.min)} to ${sig(cav.spread.max)} ${esc(f.unit)}: a
+        suspended sheet and the same carbon in a resin are both reported here,
+        and they are not one material. The median above is true of no single
+        sample &mdash; take the figure for the shape you mean.</div>` : ""}
       <div class="spreadwrap" data-spread="property"></div></div>`);
 
     /* The shape of the sample before what it was built for: a sheet and a
