@@ -119,28 +119,48 @@ const ABOUT_NO = ["thermal conductivity of graphene", "what is graphene",
     !about.quiet.some(Boolean),
     ABOUT_NO.filter((_, i) => about.quiet[i]).join(" | "));
 
-  await page.fill("#ask", "what can you do");
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(1400);
-  const card = await page.evaluate(() => {
-    const out = [...document.querySelectorAll(".out")].pop();
-    const el = out.querySelector(".about");
-    return el ? { text: el.innerText, items: el.querySelectorAll("li").length,
-                  chips: out.querySelectorAll(".nextq-b").length } : null;
-  });
+  /* Asked twice, answered twice. Every question about this tool used to get
+     one card, so "what can you do" and "what will you not do" - two
+     opposite questions - returned the same paragraphs. Ask it twice and you
+     learn it has one thing to say, which is the behaviour of a brochure. */
+  async function selfCard(question) {
+    await page.fill("#ask", question);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1400);
+    return page.evaluate(() => {
+      const out = [...document.querySelectorAll(".out")].pop();
+      const el = out.querySelector(".about");
+      return el ? { text: el.innerText, topic: el.dataset.topic,
+                    items: el.querySelectorAll("li").length,
+                    chips: out.querySelectorAll(".nextq-b").length } : null;
+    });
+  }
+
+  const card = await selfCard("what can you do");
   check("and the introduction is on screen", !!card && card.items >= 6,
     card ? `${card.items} points` : "no card");
-  check("it says what it will not do as well as what it will",
-    !!card && /will not/i.test(card.text) && /outside this library/i.test(card.text));
+  check("asked what it can do, it answers with what it can do",
+    !!card && card.topic === "capabilities"
+    && /spread|comparison|drawing/i.test(card.text),
+    card ? `${card.topic}: ${card.text.slice(0, 60)}` : "no card");
   check("it offers somewhere to go next", !!card && card.chips > 0,
     card ? `${card.chips} chips` : "");
 
+  const limits = await selfCard("what can't you do?");
+  check("asked what it will not do, it says what it will not do",
+    !!limits && limits.topic === "limits" && /will not/i.test(limits.text)
+    && /outside this library/i.test(limits.text),
+    limits ? `${limits.topic}: ${limits.text.slice(0, 60)}` : "no card");
+  check("and that is a different answer, not the same one reworded",
+    !!limits && !!card && limits.text !== card.text);
+
   /* No figure describing the size of the library, anywhere on this screen.
      An introduction is exactly where somebody would reach for one. */
-  const sized = !!card && /\b\d[\d,]{3,}\b|\bthousand\b|\bmillion\b|\bhundreds? of\b/i
-    .test(card.text);
-  check("the introduction states no figure for how much is held here", !sized,
-    card ? (card.text.match(/\b\d[\d,]{3,}\b|\bthousand\b|\bmillion\b/i) || [""])[0] : "");
+  const SIZE = /\b\d[\d,]{3,}\b|\bthousand\b|\bmillion\b|\bhundreds? of\b/i;
+  const sized = [card, limits].filter(Boolean).filter((c) => SIZE.test(c.text));
+  check("no answer about itself states a figure for how much is held here",
+    sized.length === 0,
+    sized.map((c) => `${c.topic}: ${(c.text.match(SIZE) || [""])[0]}`).join(" | "));
 
   /* ── said out loud ──────────────────────────────────────────────── */
   const spoken = await page.evaluate(() => {

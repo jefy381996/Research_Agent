@@ -85,9 +85,32 @@ const FLOWS = [
   // The last field says whether the agent is available for this flow. It used
   // to be whatever the server happened to be configured with, which is why
   // this one only passed on a deployment with no model key.
+  /* The line has to say the agent was tried and did not finish. It used to
+     read "Answered from the library", which is a sentence about a choice -
+     so a reader whose connection dropped mid-stream saw the library's
+     weaker answer presented as the intended one and concluded the tool was
+     wrong, rather than that the attempt had failed. */
   ["the agent falls back when it cannot run", "agent",
-   "What is an anode?", 1, "Answered from the library", false],
+   "What is an anode?", 1, "could not finish", false],
 ];
+
+/* The condition every flow below needs, set rather than inherited.
+ *
+   AGENT.available decides whether the agent can run and agentCanTry whether
+   Instant bothers to hand over - but the Agent pill is also disabled by
+   start-up when the server has no /api, which a static copy never does. So
+   `run(page, "agent", ...)` clicked a disabled button, Playwright waited for
+   it to become enabled and the click was swallowed by its own catch, the mode
+   never changed, and the question went to the library. The suite then checked
+   for a handover line on a handover that had not happened, and the flow it
+   exists to test had never once run. Enabling the pill is part of setting the
+   condition, not a liberty. */
+function forceAgentSelectable() {
+  AGENT.available = true;
+  window.agentCanTry = () => true;
+  const btn = document.querySelector('.mode[data-mode="agent"]');
+  if (btn) { btn.disabled = false; btn.title = ""; }
+}
 
 async function run(page, mode, question, wait) {
   await page.evaluate(() => { document.getElementById("thread").innerHTML = ""; });
@@ -116,7 +139,27 @@ async function run(page, mode, question, wait) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  /* A static copy has no /api, and the client asks for it anyway: the 404
+     from /api/bundle or /api/voice/status is the server answering "I am a
+     static copy", which is the answer the interface is built to handle. So
+     those are not faults - but they were counted, and this suite exited
+     non-zero however well it scored, which makes it useless as a gate.
+     Anything else that 404s is a missing file and is a fault, so resource
+     failures are judged by their URL here rather than by the console line,
+     which does not carry one. */
+  /* Matched against the whole URL on purpose. `new URL(...)` cannot be used
+     in this file: URL is the name of the address the suite was pointed at,
+     a string, declared at the top - so constructing one threw, the catch
+     fell back to the full URL, and the pathname pattern matched nothing. */
+  const EXPECTED_ABSENT = /\/api\/(?:bundle|voice\/status|agent\/status)(?:\?.*)?$/;
+  page.on("response", (r) => {
+    if (r.status() >= 400 && !EXPECTED_ABSENT.test(r.url()))
+      errors.push(`${r.status()} ${r.url()}`);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+      errors.push(m.text());
+  });
 
   /* What is under test is the routing, not the model. Served without a model
      key the agent never runs, so these flows were exercised against a stub;
@@ -176,10 +219,7 @@ async function run(page, mode, question, wait) {
     // askAgent calls it and falls back on an error. Agent mode still has to
     // be selectable, so availability stays on and only the call fails.
     agentWorks = available !== false;
-    await page.evaluate(() => {
-      AGENT.available = true;
-      window.agentCanTry = () => true;
-    });
+    await page.evaluate(forceAgentSelectable);
     const turns = await run(page, mode, q, 9000);
     const handoff = turns.find((t) => t.handoff);
     const ok = turns.length === wantTurns
@@ -205,10 +245,7 @@ async function run(page, mode, question, wait) {
   }));
   total += 1;
   agentWorks = true;
-  await page.evaluate(() => {
-    AGENT.available = true;
-    window.agentCanTry = () => true;
-  });
+  await page.evaluate(forceAgentSelectable);
   await run(page, "instant", "Why do silicon anodes crack during cycling?", 6000);
   const onAgent = await modeOf();
   const flipped = onAgent.agent === "true" && onAgent.instant === "false";
@@ -222,6 +259,7 @@ async function run(page, mode, question, wait) {
   // The behaviour being tested is what happens when the agent cannot run.
   total += 1;
   agentWorks = false;
+  await page.evaluate(forceAgentSelectable);
   await run(page, "agent", "What is an anode?", 8000);
   const backOnInstant = await modeOf();
   const flippedBack = backOnInstant.instant === "true" && backOnInstant.agent === "false";

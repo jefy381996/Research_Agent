@@ -39,7 +39,24 @@ async function open(browser) {
 
   const page = await open(browser);
   page.on("pageerror", (e) => errors.push(String(e.message)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  /* A static copy has no /api, and the client asks for it anyway: the 404
+     from a probe is the server answering "I am a static copy", which is the
+     answer the interface is built to handle. Counting those made this suite
+     exit non-zero however well it scored, so it was no longer a gate.
+     Anything else that fails to load is a missing file and is a fault, so
+     resource failures are judged by their URL rather than by the console
+     line, which does not carry one. Matched against the whole URL because
+     `new URL(...)` cannot be used here - URL is the name of the address this
+     suite was pointed at, declared above, and it is a string. */
+  const EXPECTED_ABSENT = /\/api\/(?:bundle|voice\/status|agent\/status)(?:\?.*)?$/;
+  page.on("response", (r) => {
+    if (r.status() >= 400 && !EXPECTED_ABSENT.test(r.url()))
+      errors.push(`${r.status()} ${r.url()}`);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+      errors.push(m.text());
+  });
 
   /* The claim being checked has not changed - a figure a researcher supplies
      never becomes countable as published evidence - but there is nowhere left
@@ -158,15 +175,25 @@ async function open(browser) {
   await page.fill("#ask", "How did Zr/rGO run 7 perform?");
   await page.click("#send");
   await sleep(6500);
+  /* One turn, not two, and the class is .handover.
+   *
+     This was written against a design that was replaced: a handed-over
+     question used to open a second block underneath, headed in the present
+     tense and never updated, and the element was called .handoff. A question
+     is asked once, so it is one exchange now, with a line inside it that
+     reaches the past tense once there is an answer under it. Nothing named
+     .handoff has existed in the application since, so this check could not
+     pass - and it was never seen to fail, because the suite defaults to a
+     static copy where it gives up two checks earlier for want of /api. */
   const cascade = await page.evaluate(() =>
     [...document.querySelectorAll("#thread .turn")].map((t) => ({
-      continued: t.classList.contains("continued"),
-      handoff: (t.querySelector(".handoff")?.innerText || "").replace(/\s+/g, " "),
+      handover: (t.querySelector(".handover")?.innerText || "").replace(/\s+/g, " "),
+      done: t.querySelector(".handover")?.dataset.done,
       fromMine: !!t.querySelector(".headline.mine"),
     })));
   check("the library comes up short, then their own data answers",
-    cascade.length === 2 && cascade[1].continued && cascade[1].fromMine
-      && /your own data/i.test(cascade[1].handoff),
+    cascade.length === 1 && cascade[0].fromMine
+      && /data you added/i.test(cascade[0].handover) && cascade[0].done === "1",
     JSON.stringify(cascade));
 
   /* And beside a library answer, when both have something to say. */

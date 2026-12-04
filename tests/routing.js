@@ -62,6 +62,19 @@ const ROUTES = [
   ["what is thermal conductivity", "property"],
   ["thermal conductivity of graphene", "property"],
   ["what is the specific capacity of graphene anodes", "quantitative"],
+  /* A property the library measures, with a material named, is a question
+     about the measurements - however the sentence is shaped. These were
+     answered with the dictionary entry for the property, over the hundreds
+     of measurements of it sitting in the table. */
+  ["young's modulus of graphene", "property"],
+  ["youngs modulus of graphene", "property"],
+  ["what is the young's modulus of graphene", "property"],
+  ["specific surface area of graphene", "property"],
+  ["electron mobility of graphene", "property"],
+  /* And with no material named it is a definitional question after all, so
+     the entry stands - with the numbers beside it, checked below. */
+  ["what is young's modulus", "concept"],
+  ["what is an anode", "concept"],
 ];
 
 (async () => {
@@ -184,6 +197,468 @@ const ROUTES = [
   check("asked about itself in agent mode, it answers rather than asking a model",
     about.called === 0 && about.card,
     JSON.stringify(about));
+
+  /* ── and a different question about itself gets a different answer ───
+     One card for every question about this tool is the behaviour of a
+     brochure: ask twice and you learn it has one thing to say. Each of
+     these is a different question and must reach its own topic, written
+     and spoken, and the wordings are the ones people actually use rather
+     than the ones the patterns were written around. */
+  const SELF = [
+    ["who are you", "identity"],
+    /* "What are you" asks what kind of thing this is; "who are you" asks
+       what it is called. They used to share one answer. */
+    ["what are you", "nature"],
+    ["tell me about yourself", "identity"],
+    ["what can you do", "capabilities"],
+    ["what else can you do", "capabilities"],
+    ["what are your capabilities", "capabilities"],
+    ["how do you work", "method"],
+    ["how does this work", "method"],
+    ["how do you know that", "method"],
+    ["where does your data come from", "sources"],
+    ["what papers do you have", "sources"],
+    ["what are your sources", "sources"],
+    ["what is your purpose", "purpose"],
+    ["what are you for", "purpose"],
+    ["why do you exist", "purpose"],
+    ["what can't you do", "limits"],
+    ["what are your limitations", "limits"],
+    /* How the figures are checked is not the same question as what the
+       tool refuses to do, and the two were answered in the same words. */
+    ["how accurate are you", "accuracy"],
+    ["can i trust this", "accuracy"],
+    ["how do i know the figures are right", "accuracy"],
+    ["are the numbers reliable", "accuracy"],
+    ["are you an ai", "nature"],
+    ["are you chatgpt", "nature"],
+    ["what model are you", "nature"],
+  ];
+  const self = await page.evaluate((qs) => {
+    const got = qs.map(([q]) => {
+      let topic = null, spoken = null, html = null, kind = null;
+      try {
+        topic = About.topicFor(q).key;
+        spoken = About.spoken(q);
+        kind = buildAnswer(q).kind;
+        html = renderAnswer(buildAnswer(q)).html;
+      } catch (e) { topic = "threw: " + e.message; }
+      return { q, topic, kind,
+               shown: (html || "").replace(/<[^>]+>/g, " ")
+                 .replace(/\s+/g, " ").trim(),
+               spokenLen: (spoken || "").length, spoken };
+    });
+    return { got, topics: About.TOPICS.map((t) => t.key) };
+  }, SELF);
+
+  const misrouted = SELF.map(([q, want], i) => ({ q, want, got: self.got[i] }))
+    .filter((r) => r.got.topic !== r.want);
+  check("each question about this tool reaches its own topic",
+    misrouted.length === 0,
+    misrouted.map((r) => `"${r.q}" wanted ${r.want} got ${r.got.topic}`).join(" | "));
+
+  check("and every one of them is routed as a question about itself",
+    self.got.every((g) => g.kind === "about"),
+    self.got.filter((g) => g.kind !== "about")
+      .map((g) => `"${g.q}" -> ${g.kind}`).join(" | "));
+
+  /* Distinct, not rephrased. Measured on the spoken line, which is one
+     sentence and has nowhere to hide a difference.
+   *
+     Counted as "no two different topics may say the same thing" rather than
+     "as many answers as topics". Two wordings of one question share a topic
+     on purpose - "what can you do" and "what else can you do" - while one
+     topic may answer two ways of asking it, because "what are you" and
+     "what model are you" are both about what is behind this and the honest
+     answer to both is the same fact led with differently. Counting would
+     have called the first a failure and the second a pass. */
+  const bySpoken = new Map();
+  for (const g of self.got) {
+    if (!bySpoken.has(g.spoken)) bySpoken.set(g.spoken, new Set());
+    bySpoken.get(g.spoken).add(g.topic);
+  }
+  const shared = [...bySpoken.entries()].filter(([, topics]) => topics.size > 1);
+  check("and no two different questions about it share an answer",
+    shared.length === 0,
+    shared.map(([, t]) => [...t].join(" = ")).join(" | "));
+
+  check("every one of them actually says something",
+    self.got.every((g) => g.spokenLen > 40),
+    self.got.filter((g) => g.spokenLen <= 40)
+      .map((g) => `"${g.q}" said ${g.spokenLen} characters`).join(" | "));
+
+  check("every topic is reachable by something somebody would say",
+    self.topics.every((k) => self.got.some((g) => g.topic === k)),
+    self.topics.filter((k) => !self.got.some((g) => g.topic === k)).join(", "));
+
+  /* The two rules that hold across all of them: no figure for how much is
+     held here, and nothing on screen naming the model behind the agent. */
+  const SIZE = /\b\d[\d,.]*\s*(?:k|m|thousand|million)?\s*(?:papers?|rows?|measurements?|records?|entries|sources?)\b/i;
+  const NAMES = /\b(?:gpt|openai|chatgpt|claude|anthropic|gemini|llama|mistral|o[134](?:-mini)?\b)/i;
+  const leaky = self.got.filter((g) => SIZE.test(g.shown) || NAMES.test(g.shown)
+    || SIZE.test(g.spoken || "") || NAMES.test(g.spoken || ""));
+  check("none of them quotes the size of the library or names a model",
+    leaky.length === 0,
+    leaky.map((g) => `${g.topic}: ${g.shown.slice(0, 80)}`).join(" | "));
+
+  /* ── every kind of answer says itself out loud ──────────────────────
+   *
+     spokenAnswer ends in a `default` branch that returns "The answer is on
+     screen." - a sentence true of any answer, which is what makes it
+     dangerous. An edit to the `about` case took the seven cases after it
+     with it, every measurement answer fell through to that default, and
+     voice mode stopped reading out a single number. Nothing failed: the
+     written answers were untouched, the spoken ones were a plausible
+     sentence, and no suite listened.
+   *
+     So one question per kind, and for each the spoken answer must carry
+     what makes it an answer. The second column is the fixture that proves
+     the kind is reachable at all - if a phrasing stops reaching its kind
+     this fails too, which is the other half of the same bug. */
+  const SPOKEN = [
+    ["what is graphene", "concept", /graphene/i],
+    ["thermal conductivity of graphene", "property", /\d/],
+    ["what is the specific capacity of graphene anodes", "quantitative", /\d/],
+    ["compare specific capacity between silicon and tin anodes", "comparison", /\d/],
+    ["capacity retention by year for silicon anodes", "trend", /\d/],
+    ["what is the energy density at 3.7 V and 500 mAh/g", "calculation", /\d/],
+    ["capacity of a 3.7 V 2000 mAh cell", "passages", /\d/],
+    ["what are the applications of graphene", "uses", /concentrated on/i],
+    ["who are you", "about", /published papers/i],
+    ["write me a poem about the sea", "refused", /cannot answer/i],
+  ];
+  const said = await page.evaluate((rs) => rs.map(([q]) => {
+    try {
+      const a = buildAnswer(q);
+      renderAnswer(a);                      // follow-ups are picked here
+      return { kind: a.kind, spoken: spokenAnswer(a) };
+    } catch (e) { return { kind: "threw", spoken: e.message }; }
+  }), SPOKEN);
+
+  const unreachable = SPOKEN.map(([q, kind], i) => ({ q, kind, got: said[i].kind }))
+    .filter((r) => r.got !== r.kind);
+  check("each kind of answer is still reachable by something somebody would ask",
+    unreachable.length === 0,
+    unreachable.map((r) => `"${r.q}" wanted ${r.kind} got ${r.got}`).join(" | "));
+
+  /* The generic line, which must never be the whole of what is said. */
+  const GENERIC = /^The answer is on screen\./;
+  const mute = SPOKEN.map(([q, kind, wants], i) => ({ q, kind, s: said[i].spoken }))
+    .filter((r) => GENERIC.test(r.s || ""));
+  check("and none of them is read out as \"the answer is on screen\"",
+    mute.length === 0,
+    mute.map((r) => r.kind).join(", "));
+
+  const thin = SPOKEN.map(([q, kind, wants], i) => ({ q, kind, wants, s: said[i].spoken }))
+    .filter((r) => !r.wants.test(r.s || ""));
+  check("and each says the thing that makes it an answer",
+    thin.length === 0,
+    thin.map((r) => `${r.kind}: ${String(r.s).slice(0, 60)}`).join(" | "));
+
+  /* ── the caveat is in both versions or it is not a caveat ──────────
+   *
+     One median across every shape of sample is true of none of them. The
+     card says so: "that one figure is an average over very different
+     samples", with the sheet and the foam named and numbered. The spoken
+     answer said the bare median and stopped, so asking out loud for
+     graphene's thermal conductivity got 17 W/mK - right for an aerogel and
+     wrong by two orders of magnitude for a sheet, which is the single worst
+     answer this tool can give because it sounds like an answer. */
+  const caveat = await page.evaluate(() => {
+    const a = buildAnswer("thermal conductivity of graphene");
+    const sp = formSplit(a);
+    const { html } = renderAnswer(a);
+    const shown = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    return { split: !!sp, shown, spoken: spokenAnswer(a),
+             high: sp && sp.high.name, low: sp && sp.low.name,
+             median: a.stats.median };
+  });
+  check("where one median covers samples that disagree, the card says so",
+    caveat.split && /average over\s+very different samples/i.test(caveat.shown),
+    `split=${caveat.split}`);
+  if (caveat.split) {
+    check("and the spoken answer says it too, naming both samples",
+      caveat.spoken.includes(caveat.high) && caveat.spoken.includes(caveat.low),
+      caveat.spoken.slice(0, 120));
+    /* The first figure a listener hears is the one they will repeat, so it
+       has to be true of some actual sample rather than the midpoint of two
+       populations that were never one population. */
+    const first = (caveat.spoken.match(/[\d][\d,.]*/) || [""])[0];
+    check("and the first figure spoken is not the figure that is true of nothing",
+      first !== "" && Math.abs(parseFloat(first.replace(/,/g, ""))
+        - caveat.median) > 1e-9,
+      `first spoken figure ${first}, pooled median ${caveat.median}`);
+  }
+
+  /* ── and a wide spread is stated, in both versions, for every family ──
+   *
+     The check above names one family. This one is the rule across all of
+     them, because naming the shapes was not enough on its own.
+
+     Young's modulus is reported here from 0.0001 to 950 GPa. The two shapes
+     with enough rows to be named were a film at 9.5 and a composite at
+     1.75, so the caveat read as a tight bracket between them - precise, and
+     wrong by three orders of magnitude for the material somebody asking
+     "Young's modulus of graphene" has in mind. Tensile strength had no
+     caveat at all: it runs from 0.25 to 134,000 MPa, and its two named
+     shapes happened to sit within a quarter of each other, so the trigger
+     never fired and the headline read 117 MPa, which is a composite's
+     number. A caveat that looks precise and is not is worse than none.
+
+     So: wherever the measurements of a family span three orders of
+     magnitude or more, both the card and the spoken answer have to say so.
+     Three rather than two because real quantities do vary that much - a
+     foam and a sheet genuinely differ by that - and saying so is the point
+     rather than the exception. */
+  const SPREADS = await page.evaluate(() => {
+    const fams = (DATA.property_families || []).map((f) => f.label);
+    return fams.map((label) => {
+      const a = buildAnswer(`${label} of graphene`);
+      if (!a || a.kind !== "property" || !a.stats) return { label, skipped: true };
+      const s = a.stats;
+      const decades = s.min > 0 && s.max > s.min
+        ? Math.log10(s.max / s.min) : 0;
+      const shown = renderAnswer(a).html.replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+      const spoken = spokenAnswer(a) || "";
+      /* The range has to be stated as a range, so both ends are looked for
+         rather than a form of words that could be written without them. */
+      const ends = [s.min, s.max].map((v) => sig(v));
+      return { label, decades, n: s.n,
+               cardSaysSpan: /orders of magnitude/i.test(shown),
+               cardHasEnds: ends.every((e) => shown.includes(e)),
+               spokenSaysRange: ends.every((e) => spoken.includes(e))
+                 || /orders of magnitude/i.test(spoken),
+               spokenLen: spoken.length };
+    });
+  });
+  const wide = SPREADS.filter((r) => !r.skipped && r.decades >= 3);
+  const silentCard = wide.filter((r) => !(r.cardSaysSpan && r.cardHasEnds));
+  check(`a spread of three decades or more is stated on screen (${wide.length} families)`,
+    wide.length > 0 && silentCard.length === 0,
+    silentCard.map((r) => `${r.label}: ${r.decades.toFixed(1)} decades, unstated`)
+      .join(" | ") || `${wide.length} wide families`);
+  const silentVoice = wide.filter((r) => !r.spokenSaysRange);
+  check("and said out loud as well, which is where it used to be dropped",
+    silentVoice.length === 0,
+    silentVoice.map((r) => `${r.label}: ${r.spokenLen} characters, no range`)
+      .join(" | "));
+  /* And the converse, so the warning keeps meaning something: a family
+     whose measurements agree is not told it spans orders of magnitude. */
+  const narrow = SPREADS.filter((r) => !r.skipped && r.decades < 3);
+  const overWarned = narrow.filter((r) => r.cardSaysSpan);
+  check("while a family whose measurements agree is not warned about",
+    overWarned.length === 0,
+    overWarned.map((r) => `${r.label}: ${r.decades.toFixed(1)} decades, warned`)
+      .join(" | "));
+
+  /* ── the question is answered in the quantity it asked about ───────
+   *
+     "Capacity retention by year for silicon anodes" came back as a chart of
+     specific capacity in mAh/g. Both metrics matched - the word capacity is
+     inside the phrase - and specific capacity, first in the list and with
+     the broadest pattern, won. The answer was a real chart of real
+     measurements in the wrong units for the question, which is the kind of
+     wrong answer nobody catches by looking at it.
+   *
+     The right-hand column is the quantity each question is about. The last
+     four are the ones that must not move: a bare capacity word stands for
+     itself, and a question naming both keeps the one it named first. */
+  const METRIC_OF = [
+    ["capacity retention by year for silicon anodes", "capacity retention"],
+    ["capacity retention of silicon graphene anodes", "capacity retention"],
+    ["capacity fade per cycle for silicon anodes", "capacity retention"],
+    ["how much capacity is retained after cycling silicon anodes", "capacity retention"],
+    ["capacity decay of silicon graphene anodes", "capacity retention"],
+    ["cycle life of silicon graphene anodes", "cycle life"],
+    ["coulombic efficiency of silicon anodes", "first-cycle coulombic efficiency"],
+    ["what is the specific capacity of graphene anodes", "specific capacity"],
+    ["specific capacity of silicon anodes", "specific capacity"],
+    ["capacity at high current density for silicon anodes", "specific capacity"],
+    ["specific capacity and capacity retention of silicon anodes", "specific capacity"],
+    /* The cycle a quantity is measured on is not a question about cycles.
+       "First cycle coulombic efficiency" was answered with a cycle count,
+       because cycle life's pattern is the four letters "cycl" and they sit
+       inside the name of the quantity being asked for. */
+    ["first cycle coulombic efficiency of graphene anodes",
+      "first-cycle coulombic efficiency"],
+    ["initial cycle coulombic efficiency of silicon anodes",
+      "first-cycle coulombic efficiency"],
+    ["1st cycle efficiency of graphene anodes",
+      "first-cycle coulombic efficiency"],
+    /* Nor is a condition on the question the question. */
+    ["capacity after 500 cycles for silicon anodes", "specific capacity"],
+    ["capacity retention of graphene anodes after 500 cycles",
+      "capacity retention"],
+    ["coulombic efficiency after 100 cycles for graphene anodes",
+      "first-cycle coulombic efficiency"],
+    /* While a question that really is about cycles still is. */
+    ["how many cycles do silicon graphene anodes last", "cycle life"],
+    ["cycle life of graphene anodes at high current density", "cycle life"],
+  ];
+  const quantities = await page.evaluate((rs) => rs.map(([q]) => {
+    try { return (understand(q).metrics[0] || [])[2] || null; }
+    catch (e) { return "threw: " + e.message; }
+  }), METRIC_OF);
+  const mixed = METRIC_OF.map(([q, want], i) => ({ q, want, got: quantities[i] }))
+    .filter((r) => r.got !== r.want);
+  check("each question is answered in the quantity it asked about",
+    mixed.length === 0,
+    mixed.map((r) => `"${r.q}" wanted ${r.want} got ${r.got}`).join(" | "));
+
+  /* And the unit on screen follows from that, which is the part a reader
+     would actually notice: a retention answer is a percentage. */
+  const retention = await page.evaluate(() => {
+    const a = buildAnswer("capacity retention of silicon graphene anodes");
+    return { kind: a.kind, unit: (a.primary || {}).unit || a.unit || null,
+             label: (a.primary || {}).label || a.label || null,
+             spoken: spokenAnswer(a) };
+  });
+  check("so a question about retention is answered as a percentage",
+    retention.unit === "%" && /retention/i.test(retention.label || ""),
+    JSON.stringify(retention).slice(0, 160));
+
+  /* ── spelling a property two ways gives one answer ─────────────────
+   *
+     The reference entry is titled "Young's modulus" with an apostrophe, so
+     it matched the question that had one and not the question that did not:
+     "young's modulus of graphene" was answered with a definition and
+     "youngs modulus of graphene" with the measurements. Two spellings of
+     one question, two different kinds of answer, and the one a person
+     actually types got the worse of them. */
+  const spelling = await page.evaluate(() => {
+    const one = buildAnswer("young's modulus of graphene");
+    const two = buildAnswer("youngs modulus of graphene");
+    const def = buildAnswer("what is young's modulus");
+    return { a: one.kind, b: two.kind,
+             sameFigure: !!(one.stats && two.stats
+               && one.stats.median === two.stats.median),
+             median: one.stats && one.stats.median,
+             defKind: def.kind,
+             defHasNumbers: !!(def.property && def.property.stats
+               && def.property.stats.n > 0) };
+  });
+  check("a property spelled with or without its apostrophe is one question",
+    spelling.a === "property" && spelling.b === "property" && spelling.sameFigure,
+    JSON.stringify(spelling));
+  check("and with no material named, the definition still answers - with its numbers",
+    spelling.defKind === "concept" && spelling.defHasNumbers,
+    JSON.stringify(spelling));
+
+  /* And the same fault one letter wide, across the Atlantic.
+   *
+     The reference entries are written in American English, so "what is
+     chemical vapour deposition" was refused outright while "chemical vapor
+     deposition" was answered from an entry that was there all along - and
+     so was "what is CVD", because the abbreviation expands to the American
+     spelling. A question refused over a letter reads as a library that does
+     not hold the subject, and this field is full of these words. */
+  const BRITISH = [
+    ["What is chemical vapour deposition?", "What is chemical vapor deposition?"],
+    ["what is CVD?", "What is chemical vapor deposition?"],
+    ["sulphur doped graphene", "sulfur doped graphene"],
+    ["what is ionisation energy", "what is ionization energy"],
+  ];
+  const spellings = await page.evaluate((pairs) => pairs.map(([brit, amer]) => {
+    const a = buildAnswer(brit), b = buildAnswer(amer);
+    return { brit, amer, aKind: a.kind, bKind: b.kind,
+             aTitle: (a.concept && a.concept.title) || null,
+             bTitle: (b.concept && b.concept.title) || null };
+  }), BRITISH);
+  const diverged = spellings.filter((r) => r.aKind !== r.bKind
+    || r.aTitle !== r.bTitle);
+  check("a question spelled the British way is the same question",
+    diverged.length === 0,
+    diverged.map((r) => `"${r.brit}" -> ${r.aKind}/${r.aTitle}`
+      + ` but "${r.amer}" -> ${r.bKind}/${r.bTitle}`).join(" | "));
+  /* Parity, not coverage. "Ionisation energy" is refused, and so is
+     "ionization energy", because the library holds no entry for it - that
+     is the right answer to both and asserting otherwise would be asserting
+     what the library ought to contain. What must never differ is the
+     answer between two spellings of one question. The CVD pair is the one
+     that proves something is reachable, because that entry does exist. */
+  const cvd = spellings[0];
+  check("and the entry a British spelling was refused over is reached",
+    cvd.aKind === "concept" && /vapor deposition/i.test(cvd.aTitle || ""),
+    `${cvd.aKind} / ${cvd.aTitle}`);
+
+  /* An entry the encyclopaedia filed under another name.
+   *
+     "Graphene oxide" is seeded, fetched, and comes back titled "Graphite
+     oxide" - the article it redirects to. So the entry was here all along,
+     and the questions that want it reached the entry for graphene instead,
+     which is a different material: a wrong definition rather than none. */
+  const oxide = await page.evaluate(() => {
+    const qs = ["what is graphene oxide", "what is reduced graphene oxide",
+                "what is rGO", "what is graphite oxide"];
+    return {
+      entries: qs.map((q) => {
+        const a = buildAnswer(q);
+        return { q, kind: a.kind, title: (a.concept && a.concept.title) || null };
+      }),
+      /* And the alias must not swallow a question about measurements of
+         those membranes, which is what it would do if it were applied
+         where the question is routed rather than where it is matched. */
+      membrane: (() => {
+        const a = buildAnswer("water permeance of graphene oxide membranes");
+        return { kind: a.kind, family: a.family && a.family.key };
+      })(),
+    };
+  });
+  const wrongEntry = oxide.entries.filter((e) =>
+    e.kind !== "concept" || !/graphite oxide/i.test(e.title || ""));
+  check("the oxide entry is reached by the names people use for it",
+    wrongEntry.length === 0,
+    wrongEntry.map((e) => `"${e.q}" -> ${e.kind}/${e.title}`).join(" | "));
+  check("and a question about measuring those membranes is still that",
+    oxide.membrane.kind === "property"
+      && oxide.membrane.family === "water_permeance",
+    JSON.stringify(oxide.membrane));
+
+  /* Asking how something turned out is not asking what it is.
+   *
+     "How did Si/graphene cell run 14 perform?" came back as the entry for
+     graphene, from a last-resort branch that read the score of the best
+     entry and nothing about the question. It came back confident, so the
+     question was never handed on - and a researcher's own run is the one
+     thing only their own data can answer. Both roads to that branch are
+     gated now, and a question about an outcome must stay escalatable. */
+  const OUTCOME = [
+    "How did Si/graphene cell run 14 perform?",
+    "How did Zr/rGO run 7 perform?",
+    "how did sample 3 behave",
+    "results of batch 12",
+  ];
+  const outcomes = await page.evaluate((qs) => qs.map((q) => {
+    const a = buildAnswer(q);
+    return { q, kind: a.kind,
+             escalatable: typeof worthEscalating === "function"
+               ? worthEscalating(a) : null };
+  }), OUTCOME);
+  const asserted = outcomes.filter((r) => r.kind === "concept");
+  check("a question about how something performed is not given a definition",
+    asserted.length === 0,
+    asserted.map((r) => `"${r.q}" -> ${r.kind}`).join(" | "));
+  /* Open to being answered elsewhere, but only where there is somewhere
+     for it to go. "How did sample 3 behave" and "results of batch 12" name
+     nothing this library holds - no material, no quantity - so they are as
+     unanswerable here as a question about the capital of France, and the
+     agent is held to the same library. Refusing those outright is right.
+     What must not happen is a question that does name the subject being
+     closed off, which is what a confident definition did to it. */
+  const named = outcomes.filter((r) => /graphene|rgo/i.test(r.q));
+  check("and one that names the subject stays open to be answered elsewhere",
+    named.length >= 2 && named.every((r) => r.escalatable !== false),
+    named.filter((r) => r.escalatable === false)
+      .map((r) => `"${r.q}"`).join(" | "));
+  /* While "how does it work" is a question about a thing and still is. */
+  const howWorks = await page.evaluate(() => {
+    const a = buildAnswer("how does chemical vapour deposition work");
+    return { kind: a.kind, title: (a.concept && a.concept.title) || null };
+  });
+  check("while asking how something works still reaches its entry",
+    howWorks.kind === "concept" && /vapor deposition/i.test(howWorks.title || ""),
+    JSON.stringify(howWorks));
 
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 

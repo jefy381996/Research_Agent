@@ -86,6 +86,13 @@ jobs:
         run: python build_demo.py --out web/data.json
 
       - name: Scorecard against the interface a visitor actually gets
+        # Every interface suite now runs on every push, in the Interface
+        # checks workflow, against the library as it is committed. What runs
+        # here is the subset whose result depends on the data rather than on
+        # the code: a refresh can change which material leads a comparison,
+        # how wide a reported range is, or whether a property has enough rows
+        # to answer at all. Those can only be caught after collecting, which
+        # is why they are also here.
         run: |
           npm --yes exec playwright install-deps chromium >/dev/null 2>&1 || true
           npm --yes exec --package=playwright -- node -e "require('playwright')" \
@@ -96,6 +103,12 @@ jobs:
             curl -sf http://127.0.0.1:8099/api/health >/dev/null && break; sleep 2;
           done
           node tests/scorecard_ui.js http://127.0.0.1:8099/
+          # Which kind of answer each question gets, what the drawings show,
+          # and how wide the reported spread is - all of them read the data.
+          node tests/routing.js http://127.0.0.1:8099/
+          node tests/ranges.js http://127.0.0.1:8099/
+          node tests/spread.js http://127.0.0.1:8099/
+          node tests/diagrams.js http://127.0.0.1:8099/
           node tests/handoff_ui.js http://127.0.0.1:8099/
           node tests/mydata_ui.js http://127.0.0.1:8099/
           node tests/voice_ui.js http://127.0.0.1:8099/

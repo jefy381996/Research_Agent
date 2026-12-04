@@ -69,7 +69,52 @@ class TestRateConversions(unittest.TestCase):
 
 class TestEnergy(unittest.TestCase):
     def test_gravimetric_energy(self):
-        self.assertEqual(units.gravimetric_energy(3.7, 1000)["result"], 3.7)
+        # 1000 mAh/g is 1 Ah/kg, so 3.7 V gives 3,700 Wh/kg at the electrode.
+        # This used to assert 3.7, which is the same arithmetic the code was
+        # doing and so proved only that the two agreed.
+        self.assertEqual(units.gravimetric_energy(3.7, 1000)["result"], 3700.0)
+
+    def test_specific_energy_agrees_with_published_electrode_figures(self):
+        """Checked against the world, not against the other copy of the code.
+
+        A stray /1000 in the gravimetric formula put every specific energy out
+        by three orders of magnitude, and the whole suite stayed green: the
+        parity test compares the Python and the browser implementations, which
+        both had it, and the only other assertion on this function asserted the
+        same arithmetic the function performed. Agreement is not correctness.
+
+        These are the figures the materials literature quotes for the two most
+        measured cathodes, at the electrode level, which is what this
+        calculator reports. Five per cent is loose enough for the spread in
+        quoted average voltages and tight enough that a factor of a thousand
+        cannot hide in it.
+        """
+        for name, volts, mah_g, published in [
+            ("LFP", 3.4, 170, 578.0),
+            ("NMC811", 3.8, 200, 760.0),
+            ("graphite half cell", 0.1, 372, 37.2),
+        ]:
+            got = units.gravimetric_energy(volts, mah_g)["result"]
+            self.assertAlmostEqual(got, published, delta=published * 0.05,
+                                   msg=f"{name}: {got} Wh/kg, published ~{published}")
+
+    def test_the_two_energy_calculators_cannot_contradict_each_other(self):
+        """Wh/L is Wh/kg times a density in g/cm3, because g/cm3 is kg/L.
+
+        This is the identity that caught the bug. The volumetric calculator
+        was right and the gravimetric one was a thousand times small, so the
+        pair disagreed by exactly a thousand while each looked plausible on
+        its own. Any future edit to one of them has to keep this true.
+        """
+        volts, mah_g, density = 3.7, 350.0, 2.2
+        per_kg = calculators.energy_density(
+            voltage_v=volts, capacity_mah_g=mah_g)["result"]
+        per_litre = calculators.volumetric_energy_density(
+            voltage_v=volts, capacity_mah_g=mah_g, density_g_cm3=density)["result"]
+        self.assertAlmostEqual(per_kg * density, per_litre, places=4)
+        # And the same identity through the units module it delegates to.
+        self.assertAlmostEqual(
+            units.volumetric_energy(per_kg, density)["result"], per_litre, places=4)
 
     def test_volumetric_needs_a_density_and_will_not_invent_one(self):
         self.assertEqual(units.volumetric_energy(250, 2.0)["result"], 500)

@@ -23,7 +23,8 @@ const CALC_FN = {
   discharge_time: (i) => 1 / i.c_rate_value,
   areal_current_density: (i) => i.current_ma_g * i.loading_mg_cm2 / 1000,
 
-  energy_density: (i) => i.voltage_v * i.capacity_mah_g / 1000,
+  // mAh/g is Ah/kg, so this is already Wh/kg. See units.py.
+  energy_density: (i) => i.voltage_v * i.capacity_mah_g,
   volumetric_energy_density: (i) => i.voltage_v * i.capacity_mah_g * i.density_g_cm3,
   specific_power: (i) => i.energy_wh_kg * i.c_rate_value,
   energy_efficiency: (i) => i.discharge_energy_wh / i.charge_energy_wh * 100,

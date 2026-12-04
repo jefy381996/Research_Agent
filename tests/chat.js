@@ -266,6 +266,49 @@ const ready = (page) => page.waitForFunction(
       during.said && during.belowHero && !during.coversHero,
       JSON.stringify(during));
 
+    /* And when the library is not slow but absent.
+     *
+       The fallback was read without looking at the status, and a service
+       answers a missing file with a JSON body of its own, so {detail: "Not
+       Found"} was assigned to the library and the page carried on. Nothing
+       threw, so the message written for this case never showed; what a
+       visitor got was a page that had loaded and did not work - facets
+       painted against rows that were not there, and the first question
+       thrown inside the concept search.
+
+       Checked here rather than left to the absence of web/data.json, which
+       is how it was found: that file is built and not committed, so it was
+       missing in a fresh checkout and present on any machine that had run
+       the build, and the fault appeared only on the former. Now the two
+       requests are refused outright, on purpose, in both places. */
+    {
+      const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const p2 = await ctx2.newPage();
+      const thrown = [];
+      p2.on("pageerror", (e) => thrown.push(e.message));
+      await p2.route("**/api/bundle", (r) => r.fulfill({
+        status: 404, contentType: "application/json",
+        body: JSON.stringify({ detail: "Not Found" }) }));
+      await p2.route("**/data.json", (r) => r.fulfill({
+        status: 404, contentType: "application/json",
+        body: JSON.stringify({ detail: "Not Found" }) }));
+      await p2.goto(URL, { waitUntil: "domcontentloaded" });
+      await p2.waitForTimeout(2500);
+      const said = await p2.evaluate(() =>
+        (document.getElementById("thread") || {}).innerText || "");
+      check("a library that does not load says so, rather than half working",
+        /could not be loaded/i.test(said), said.slice(0, 90) || "(nothing)");
+      /* Asking anyway must refuse, not throw. Somebody who reads that
+         message and tries their question regardless is the likeliest next
+         thing to happen. */
+      await p2.fill("#ask", "What is the thermal conductivity of graphene?");
+      await p2.keyboard.press("Enter");
+      await p2.waitForTimeout(2500);
+      check("and a question asked anyway throws nothing",
+        thrown.length === 0, thrown.slice(0, 3).join(" | "));
+      await ctx2.close();
+    }
+
     /* A question typed before the library lands is held, not refused:
        somebody who typed it has already waited once. */
     await page.fill("#ask", "What is the thermal conductivity of graphene?");

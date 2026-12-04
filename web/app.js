@@ -93,12 +93,46 @@ const V = {
 
 const METRICS = [
   ["specific_capacity_mah_g", "mAh/g", "specific capacity", /capacit|mah|\bmah\/g\b/],
-  ["capacity_retention_pct", "%", "capacity retention", /retention|retain|stabilit|fade|degrad/],
+  // decay and loss were missing, so "capacity decay" matched nothing but the
+  // broad capacity pattern and was answered in mAh/g.
+  ["capacity_retention_pct", "%", "capacity retention",
+    /retention|retain|stabilit|fade|decay|\bloss|degrad/],
   ["cycle_count", "cycles", "cycle life", /cycl|\blife\b|durab|longev/],
   ["current_density_ma_g", "mA/g", "current density", /current\s+density|\ba\/g\b|\bma\/g\b/],
   ["c_rate", "C", "C-rate", /c-?rate|rate\s+capab|\bfast\s+charg/],
   ["first_cycle_ce_pct", "%", "first-cycle coulombic efficiency", /coulombic|\bice\b|efficien/],
   ["areal_loading_mg_cm2", "mg/cm2", "areal loading", /loading|areal/],
+];
+
+/* Words that belong to one quantity and must not be read as another.
+ *
+   Three faults of one shape. "Capacity retention" is a percentage, and
+   specific capacity's pattern is the single word "capacit", so it matched
+   the word inside the phrase and won: "capacity retention by year for
+   silicon anodes" came back as a chart of mAh/g, a different quantity in a
+   different unit from the one asked about, with no sign the question had
+   been misread. "First cycle coulombic efficiency" names the cycle it is
+   measured on, and cycle life's pattern is "cycl", so a question about
+   efficiency was answered with a cycle count - the same fault from the
+   other direction. And "after 500 cycles" is a condition on a question, not
+   the question: "capacity after 500 cycles" asks for capacity.
+
+   Each entry says: if `owner` matched too, strip `phrase` and make `loser`
+   prove itself on what is left. An owner of "*" means any other quantity
+   will do, which is what a condition needs. Nothing is stripped unless two
+   quantities matched in the first place, so "capacity at high current
+   density" and "how many cycles" are left alone - there the words stand by
+   themselves and the question is about what it says. The gap in the first
+   pattern cannot itself hold a capacity word, or "specific capacity and
+   capacity retention" is swallowed whole and loses the quantity it named
+   first. */
+const METRIC_CLAIMS = [
+  { owner: "capacity_retention_pct", loser: "specific_capacity_mah_g",
+    phrase: /\bcapacit(?:y|ance|ies)?\s+(?:(?!capacit)\w+\s+){0,2}(?:retention|retain\w*|fade|fading|loss\w*|decay\w*|degrad\w*)\b|\b(?:retention|fade|decay|degradation)\s+of\s+capacit\w*/g },
+  { owner: "first_cycle_ce_pct", loser: "cycle_count",
+    phrase: /\b(?:first|1st|initial)[\s-]*cycle\b/g },
+  { owner: "*", loser: "cycle_count",
+    phrase: /\b(?:after|over|within|for|beyond|past|up\s+to)\s+\d[\d,]*\s*(?:charge[-\s]?discharge\s+)?cycles?\b/g },
 ];
 
 const OUT_OF_REMIT = [
@@ -168,7 +202,13 @@ const stem = (t) => {
 };
 const terms = (q) => {
   const seen = new Set(), out = [];
-  (q.toLowerCase().match(/[a-z0-9][a-z0-9\-\/]+/g) || []).forEach((t) => {
+  /* Normalised here as well as where the question is read, because this is
+     what scores a question against the library's own vocabulary, and a word
+     the vocabulary does not recognise sends the whole question down another
+     branch: "sulphur doped graphene" was answered with the entry for
+     graphene while "sulfur doped graphene" got the papers that discuss it.
+     Every decision that counts words now counts the same words. */
+  (spellings(q.toLowerCase()).match(/[a-z0-9][a-z0-9\-\/]+/g) || []).forEach((t) => {
     if (GENERIC.has(t) || t.length <= 2) return;
     const r = stem(t);
     if (GENERIC.has(r) || seen.has(r)) return;
@@ -252,16 +292,90 @@ const SHORT_FOR = [
   [/\bpani\b/g, "polyaniline"],
 ];
 
-function spellOut(text) {
+/* British spellings, mapped towards the ones the entries use.
+ *
+   The reference entries come from an encyclopaedia written in American
+   English, so "what is chemical vapour deposition" matched nothing and was
+   refused, while "chemical vapor deposition" was answered from an entry
+   that had been there all along - and so was "what is CVD", because the
+   abbreviation above expands to the American spelling. A question refused
+   over a letter reads as a library that does not hold the subject.
+
+   The same fault as the apostrophe in "Young's modulus", and the fix is
+   the same shape: normalise before matching rather than hold a second
+   spelling of every title. One direction only, towards the entries, and
+   only the words that actually turn up in this field. */
+const SPELLINGS = [
+  [/vapour/g, "vapor"], [/sulphur/g, "sulfur"], [/sulphate/g, "sulfate"],
+  [/sulphide/g, "sulfide"], [/aluminium/g, "aluminum"], [/caesium/g, "cesium"],
+  [/fibre/g, "fiber"], [/centre/g, "center"], [/metres/g, "meters"],
+  [/metre/g, "meter"], [/litres/g, "liters"], [/litre/g, "liter"],
+  [/colour/g, "color"], [/behaviour/g, "behavior"], [/favour/g, "favor"],
+  [/ionisation/g, "ionization"], [/ionise/g, "ionize"],
+  [/polarisation/g, "polarization"], [/oxidis/g, "oxidiz"],
+  [/crystallis/g, "crystalliz"], [/stabilis/g, "stabiliz"],
+  [/catalys(?=e|ed|ing)/g, "catalyz"], [/analys(?=e|ed|ing)/g, "analyz"],
+  [/modelling/g, "modeling"], [/defence/g, "defense"],
+];
+
+/* The letter-level normalisation on its own, because it has to happen
+   earlier than the rest.
+ *
+   Applied only inside the concept search, it half-fixed the fault and made
+   a new one: "sulphur doped graphene" reached the entry for graphene while
+   "sulfur doped graphene" was answered with the passages that discuss it -
+   the same question, two kinds of answer, and the British spelling got the
+   wrong one. The routing that chooses between them reads the question
+   itself, not the concept search's copy of it, so it has to see the same
+   letters. Normalised once, where the question is first read, and every
+   decision after that is made on one spelling. */
+function spellings(text) {
   let t = String(text || "");
+  for (const [re, to] of SPELLINGS) t = t.replace(re, to);
+  return t;
+}
+
+function spellOut(text) {
+  let t = spellings(text);
   for (const [re, full] of SHORT_FOR) t = t.replace(re, full);
   return t;
 }
 
+/* What the encyclopaedia filed under another name.
+ *
+   "Graphene oxide" is seeded and fetched, and what comes back is titled
+   "Graphite oxide" - the article it redirects to. The entry is here, filed
+   correctly under graphene and carbon materials, and nobody asking for
+   graphene oxide could reach it: "what is graphene oxide" was answered with
+   the entry for graphene, which is a different material, and "what is
+   reduced graphene oxide" with passages and no definition at all. Answering
+   about the wrong material is worse than saying nothing.
+
+   Applied only where a question is matched against the entries, never where
+   it is routed, so "water permeance of graphene oxide membranes" is still a
+   question about measurements of those membranes. The card names the entry
+   it used and links to the article, so a reader sees which one answered. */
+const SAME_ENTRY = [
+  [/\breduced graphene oxide\b/g, "graphite oxide"],
+  [/\bgraphene oxide\b/g, "graphite oxide"],
+];
+
 function conceptQuery(q) {
   let t = String(q).toLowerCase().replace(/[?.!]+\s*$/, "").trim();
   for (let i = 0; i < 4; i++) t = t.replace(STRIP, "").trim();
-  return spellOut(t);
+  t = spellOut(t);
+  /* Only where the question is essentially the name itself.
+   *
+     An alias rewrites what a question is about, which is safe for "what is
+     graphene oxide" and was not safe at all for "how did Zr/rGO run 7
+     perform": that one became a question about graphite oxide, matched the
+     entry strongly, and so the library no longer came up short - which is
+     what hands a question over to the researcher's own data. Somebody
+     asking how their own run went got an encyclopaedia entry instead of
+     their run. Four words is the whole of a name and none of a sentence. */
+  if (t.split(/\s+/).filter(Boolean).length <= 4)
+    for (const [re, to] of SAME_ENTRY) t = t.replace(re, to);
+  return t;
 }
 
 /* Whole-word containment. Plain substring matching made "melting point of
@@ -279,13 +393,15 @@ function hasWord(haystack, needle) {
 }
 
 function findConcepts(question, limit = 5) {
-  if (!DATA.concepts.length) return [];
+  if (!DATA || !DATA.concepts || !DATA.concepts.length) return [];
   const q = conceptQuery(question);
   const qt = terms(q);
   if (!q) return [];
   const scored = [];
   for (const c of DATA.concepts) {
-    const title = c.title.toLowerCase();
+    // Normalised the same way as the question, so an entry titled either
+    // way is reachable from a question spelled either way.
+    const title = spellOut(c.title.toLowerCase());
     const tt = terms(title);
     let score = 0;
     // Containment alone is far too loose: "what capacity do silicon graphene
@@ -396,12 +512,41 @@ function usesAnswer(question, u) {
 }
 
 function understand(question) {
-  const low = " " + question.toLowerCase() + " ";
+  const low = " " + spellings(question.toLowerCase()) + " ";
   const facets = {
     partner: match1(V.partner, low), graphene_form: match1(V.graphene_form, low),
     battery_type: match1(V.battery_type, low), electrode_role: match1(V.electrode_role, low),
   };
-  const metrics = METRICS.filter(([, , , re]) => re.test(low));
+  /* "Capacity retention" is not a question about capacity. The word names
+     the thing being retained, and the quantity asked for is a percentage.
+     Specific capacity is first in the list and its pattern is deliberately
+     broad, so it matched the word inside the phrase and won: "capacity
+     retention by year for silicon anodes" came back as a chart of specific
+     capacity in mAh/g - a different quantity, in a different unit, from the
+     one asked about, with no sign that the question had been misread.
+
+     Where every capacity word in the question sits inside one of these
+     phrases, specific capacity never really matched. Removing the phrases
+     and asking its own pattern again is the test, which leaves "capacity at
+     high current density" alone - there the word stands by itself and the
+     question is about capacity after all. The gap between the two words
+     cannot itself hold a capacity word, or "specific capacity and capacity
+     retention" is swallowed whole and loses the quantity it named first. */
+  let metrics = METRICS.filter(([, , , re]) => re.test(low));
+  if (metrics.length > 1) {
+    /* Each claim strips the words it owns and makes the other quantity prove
+       itself on what is left. A quantity that only matched a word sitting
+       inside somebody else's name, or inside a condition, loses. */
+    const have = new Set(metrics.map(([f]) => f));
+    for (const claim of METRIC_CLAIMS) {
+      if (!have.has(claim.loser)) continue;
+      if (claim.owner !== "*" && !have.has(claim.owner)) continue;
+      const loserRe = METRICS.find(([f]) => f === claim.loser)[3];
+      if (loserRe.test(low.replace(claim.phrase, " "))) continue;
+      metrics = metrics.filter(([f]) => f !== claim.loser);
+      have.delete(claim.loser);
+    }
+  }
   const blocked = OUT_OF_REMIT.find(([re]) => re.test(low));
   const compare = /\bcompar|\bversus\b|\bvs\.?\b|\bwhich\b.*\b(better|best|highest|lowest|strongest)|\brank\b|\bagainst\b/.test(low);
   const trend = /\btrend|over\s+time|since\s+20\d\d|by\s+year|improv\w*\s+over|getting\s+better/.test(low);
@@ -501,7 +646,7 @@ function myAnswer(question) {
   if (!rows.length && !props.length) return null;
 
   const u = understand(question);
-  const low = question.toLowerCase();
+  const low = spellings(question.toLowerCase());
   const fam = matchProperty(low);
   const qterms = terms(question).filter((w) => !UNSPECIFIC.has(w));
 
@@ -683,6 +828,72 @@ let VOICE = { on: false, last: "", busy: false,
 /* What to say out loud. The screen can hold sixty cards; an ear cannot, so
    each kind of answer gets one or two sentences and the detail stays visible
    rather than being read out. */
+/* One median over every shape of sample is true of none of them.
+ *
+   Graphene measured as a suspended sheet and the same carbon stirred into a
+   polymer are both graphene and sit orders of magnitude apart, so the median
+   across both is a number no sample has. Where the library can tell the
+   shapes apart and the extremes disagree by more than a factor of three,
+   that is said rather than left for the reader to find further down.
+
+   Both the card and the spoken answer read it from here. They used to
+   compute it separately, and only the card did: on screen the headline was
+   followed by "that one figure is an average over very different samples",
+   while voice mode read out the bare median and stopped - so somebody
+   asking out loud for graphene's thermal conductivity was told 17 W/mK,
+   which is true of a foam and wrong by two orders of magnitude for a sheet.
+   A caveat that only appears in the version you can re-read is not a
+   caveat. */
+function formSplit(a) {
+  const by = a && a.byForm;
+  if (!by || by.length < 2) return null;
+  const high = by[0], low = by[by.length - 1];
+  if (!(high.median / Math.max(low.median, 1e-12) > 3)) return null;
+  return { high, low };
+}
+
+/* Why one median is not the answer - by the shapes where they explain it,
+   and by the sheer spread where they do not.
+ *
+   The shape test alone missed the worst case in the library. Tensile
+   strength is reported from 0.25 to 134,000 MPa, and the two shapes with
+   enough rows to count happened to sit within a quarter of each other, so
+   nothing was said at all: the headline read 117 MPa for graphene, which is
+   a composite's number, while the measurements of an actual sheet three
+   orders of magnitude above it went unmentioned. Young's modulus had the
+   same shape of fault - 3.5 GPa on screen for a material that is reported
+   at around a thousand.
+
+   A spread of three orders of magnitude is itself the caveat, whether or
+   not the shapes on file explain it. Three rather than two because real
+   quantities do vary: thermal conductivity across a foam and a sheet
+   genuinely covers that much ground, and saying so is the point.
+
+   Both the card and the spoken answer read it from here, for the reason in
+   the note above: a caveat that only appears in the version you can re-read
+   is not a caveat. */
+function spreadCaveat(a) {
+  const forms = formSplit(a);
+  const s = a && a.stats;
+  let spread = null;
+  if (s && s.min > 0 && s.max > s.min) {
+    const decades = Math.log10(s.max / s.min);
+    if (decades >= 3)
+      spread = { decades: Math.floor(decades), min: s.min, max: s.max };
+  }
+  /* Both, where both are true, and not one instead of the other.
+   *
+     Naming the shapes alone was its own kind of misleading on Young's
+     modulus: the two shapes with enough rows to count were a film at 9.5
+     and a composite at 1.75, so the caveat read as a tight bracket between
+     them while the sheet measurements near a thousand - the ones somebody
+     asking about graphene means - went unmentioned, because that group had
+     too few rows to be named. A caveat that looks precise and is not is
+     worse than none. The range is stated whenever it is wide, whether or
+     not the shapes on file explain any of it. */
+  return (forms || spread) ? { forms, spread } : null;
+}
+
 function spokenAnswer(a) {
   const n = (v, d) => fmt(v, d === undefined ? 0 : d);
   /* The suggestion is said at the end of whatever the answer was, in the
@@ -691,13 +902,8 @@ function spokenAnswer(a) {
   const next = (window.Followups && Followups.spoken(lastFollowups)) || "";
   switch (a.kind) {
     case "about":
-      return "I answer questions about graphene from measurements read out of "
-        + "published papers, and I show you the sentence every figure came "
-        + "from. I can give you a property and the spread across everything "
-        + "published, separate a single sheet from the same carbon in a "
-        + "composite, compare material systems, and draw the structure. What "
-        + "I will not do is answer from outside this library: if the papers "
-        + "here do not cover your question, I say so." + next;
+      return (window.About ? About.spoken(a.question)
+                           : "The answer is on screen.") + next;
     case "concept": {
       const first = String(a.concept.summary || "").split(/(?<=[.!?])\s+/)[0] || "";
       const extra = a.property
@@ -707,6 +913,46 @@ function spokenAnswer(a) {
     }
     case "property": {
       const s = a.stats, f = a.family;
+      /* The split first, where there is one. A listener cannot scan down
+         the page to the caveat, and the first number they hear is the one
+         they will repeat - so it had better be a number that is true of
+         some actual sample rather than the midpoint of two populations. */
+      const cav = spreadCaveat(a);
+      if (cav && cav.forms) {
+        const sp = cav.forms;
+        const lead = `Published ${f.label.toLowerCase()} depends on the shape of `
+          + `the sample. Measured ${sp.high.name} the median is `
+          + `${sig(sp.high.median)} ${f.unit}; ${sp.low.name}, `
+          + `${sig(sp.low.median)}.`;
+        /* The shapes on file do not always reach the ends of what was
+           reported. Young's modulus names a film and a composite, nine and
+           two, while the library also holds sheets near a thousand that had
+           too few rows to be named - so a listener who heard only the two
+           shapes heard a tight bracket that is wrong by three orders of
+           magnitude. Where the spread is that wide it is said out loud too,
+           for the reason the caveat exists at all. */
+        if (cav.spread) {
+          return `${lead} Across everything reported the figures run from `
+            + `${sig(cav.spread.min)} to ${sig(cav.spread.max)}, so no single `
+            + `number covers them; the median of all of them is `
+            + `${sig(s.median)}.` + next;
+        }
+        return `${lead} Across every measurement in the library together the `
+          + `median is ${sig(s.median)}, with half between ${sig(s.p25)} and `
+          + `${sig(s.p75)}.` + next;
+      }
+      if (cav && cav.spread) {
+        const sprd = cav.spread;
+        /* Said before the median, not after it. The first number a listener
+           hears is the one they will repeat, and the median of a population
+           this wide is true of nothing in it. */
+        return `Reported ${f.label.toLowerCase()} here spans ${sprd.decades} orders `
+          + `of magnitude, from ${sig(sprd.min)} to ${sig(sprd.max)} ${f.unit}, so `
+          + `these are not measurements of one material. The median across all `
+          + `of them is ${sig(s.median)} ${f.unit} and half fall between `
+          + `${sig(s.p25)} and ${sig(s.p75)}, but the figure you want depends on `
+          + `which sample you mean.` + next;
+      }
       return `Across the measurements in the library, the median `
         + `${f.label.toLowerCase()} is ${sig(s.median)} ${f.unit}. `
         + `Half of them fall between ${sig(s.p25)} and ${sig(s.p75)}.` + next;
@@ -1790,7 +2036,11 @@ document.addEventListener("click", async (e) => {
 /* ── calculators ────────────────────────────────────────── */
 const CALCS = [
   ["energy_density", "Specific energy of an electrode.", ["voltage_v", "capacity_mah_g"],
-    (i) => ["energy (Wh/kg) = voltage (V) x capacity (mAh/g) / 1000", i.voltage_v * i.capacity_mah_g / 1000, "Wh/kg"]],
+    /* No /1000: a capacity in mAh/g is an Ah/kg, so volts times mAh/g is
+       already Wh/kg. See the long note in units.py - this copy had the same
+       stray division and reported every specific energy a thousand times too
+       small. */
+    (i) => ["energy (Wh/kg) = voltage (V) x capacity (mAh/g)", i.voltage_v * i.capacity_mah_g, "Wh/kg"]],
   ["specific_capacity", "Capacity from a galvanostatic discharge.", ["current_ma", "time_h", "mass_g"],
     (i) => ["capacity (mAh/g) = current (mA) x time (h) / mass (g)", i.current_ma * i.time_h / i.mass_g, "mAh/g"]],
   ["c_rate", "C-rate from a current density.", ["current_ma_g", "capacity_mah_g"],
@@ -1992,8 +2242,20 @@ function propertyAnswer(question, low, fam) {
   const byApp = groupBy(used, "application", "value", 3).slice(0, 7);
   const byForm = formGroups(used);
   const sorted = [...used].sort((a, b) => b.value - a.value);
+  /* The reference entry for the property, where there is one, carried along
+     with the figures rather than instead of them.
+   *
+     A question naming a material and a property is a question about the
+     measurements, so they are the answer and the headline. But somebody who
+     does not already know what Young's modulus is needs telling, and the
+     entry used to be the whole answer or none of it: "What is the Young's
+     modulus of graphene?" returned the definition over the measurements, and
+     putting the measurements first threw the definition away. It goes under
+     them now, which is the order the question asks for. */
+  const entry = (findConcepts(fam.label, 1) || [])[0] || null;
   return {
     kind: "property", question, family: fam, application, material,
+    concept: entry && entry._score >= CONCEPT_FLOOR ? entry : null,
     stats, byApp, byForm,
     rows: sorted,
     top: sorted.slice(0, 6),
@@ -2018,18 +2280,12 @@ function propertyAnswer(question, low, fam) {
  * thermal conductivity on" is a question about thermal conductivity, and the
  * first version of this answered it with an introduction - so a question
  * that names a measurement is never about the tool. */
-const ABOUT = new RegExp([
-  "\\b(?:who|what)\\s+(?:are|r)\\s+(?:you|u)\\b",
-  "\\bwhat\\s+can\\s+you\\s+do\\b",
-  "\\bwhat\\s+(?:is|are)\\s+(?:this|your)\\b",
-  "\\bwhat\\s+do\\s+you\\s+do\\b",
-  "\\bhow\\s+(?:do|does)\\s+(?:you|this)\\s+work\\b",
-  "\\btell\\s+me\\s+about\\s+(?:you|yourself|this)\\b",
-  "\\bintroduce\\s+yourself\\b",
-  "\\bwhat\\s+are\\s+you\\s+for\\b",
-  "\\byour\\s+(?:name|purpose|job)\\b",
-  "^\\s*(?:help|about)\\s*[?!.]*\\s*$",
-].join("|"), "i");
+/* The patterns live beside the answers they reach, in about.js, and this
+   is the union of them. Two lists - one deciding whether a question was
+   about the application, one deciding which of its answers to give - drifted
+   apart, and "what else can you do" and "what papers do you have" were
+   recognised by the second and refused by the first. */
+const ABOUT = About.GATE;
 
 function buildAnswer(question) {
   const u = understand(question);
@@ -2100,7 +2356,49 @@ function buildAnswer(question) {
   // confidently; better to fall through and quote papers that are about it.
   const strongEnough = hits.length && hits[0]._score >= CONCEPT_FLOOR;
   const fam = matchProperty(u.low);
-  if (strongEnough && ((defQ && !u.wantsCalc) || !wantsNumber)) {
+  /* Naming a material as well as a property the library measures makes this
+     a measurement question, whatever shape the sentence takes.
+   *
+     wantsNumber above knows only the seven battery metrics, and the library
+     keeps most of its measurements under the twelve property families - so
+     naming one of those did not count as asking for a number, and a strong
+     reference entry won instead. "Young's modulus of graphene" was answered
+     with the definition of Young's modulus, over 155 measurements of it.
+     Worse, "youngs modulus of graphene" was answered with the measurements,
+     because without the apostrophe the entry's title no longer matched: the
+     same question, spelled the way nobody spells it, got a different kind of
+     answer altogether. Surface area and electron mobility went the same way.
+   *
+     A property with no material named is still a definitional question -
+     "what is Young's modulus" gets the entry, with the numbers beside it,
+     which is what somebody asking that wants. */
+  const measuredHere = !!fam
+    && (DATA.properties || []).some((r) => r.property_key === fam.key);
+  /* Graphene and reduced graphene oxide only - the two this library holds
+     measurements of. Graphite was in this list and it made things worse:
+     "thermal conductivity of graphite" stopped getting the entry for
+     graphite and started getting the library's graphene figures with no
+     material named on them. A question about a material the library does
+     not measure is better served by the entry and the agent than by
+     somebody else's numbers. */
+  const namesMaterial = /\bgraphene\b|\brgo\b/.test(u.low);
+  /* Asking how something turned out is not asking what it is.
+   *
+     The branch below is taken when a question names no quantity the library
+     indexes, on the grounds that such a question is probably about a thing
+     rather than about a number. A question about how something performed
+     names no quantity either, and it is not about a thing: "How did
+     Si/graphene cell run 14 perform?" was answered with the entry for
+     graphene. Worse than being unhelpful - a confident answer had been
+     produced, so the question was never handed on to the researcher's own
+     data, which was the only thing in the building that could answer it.
+
+     Only the wordings that ask after an outcome. "How does this work" is
+     not one of them and still reaches the entry, which is right. */
+  const asksOutcome = /\bhow\s+(?:did|does|is|was|were|have|has)\b[^?]*\b(?:perform\w*|behav\w*|fare[ds]?|went|hold\s+up|held\s+up|turn\w*\s+out|compare[ds]?)\b|\bresults?\s+(?:of|for|from)\s+\w|\b(?:run|sample|batch|cell|trial)\s+\d+\b/
+    .test(u.low);
+  if (strongEnough && ((defQ && !u.wantsCalc) || !wantsNumber)
+      && !(measuredHere && namesMaterial) && !asksOutcome) {
     const c = hits[0];
     // A term the library also measures gets its numbers alongside the
     // definition: "what is thermal conductivity" deserves both.
@@ -2215,7 +2513,15 @@ function buildAnswer(question) {
     }
   }
 
-  if (hits.length && hits[0]._score >= 320) {
+  /* The last resort: an entry that scores well enough, whatever was asked.
+   *
+     It had no sense of the question at all, only of the score, and that is
+     how "How did Si/graphene cell run 14 perform?" came back as the entry
+     for graphene - and came back confident, so it was not handed on to the
+     researcher's own data, which held the only answer. The gate on the
+     branch further up had the same hole and was fixed there; this one is
+     the same fault reached by a different road. */
+  if (hits.length && hits[0]._score >= 320 && !asksOutcome) {
     const c = hits[0];
     return { kind: "concept", question, concept: c, related: hits.slice(1, 5),
       papers: papersAbout(c.title, 4), measurements: measurementsAbout(c.title, 4),
@@ -2450,37 +2756,8 @@ function metricCard(s) {
    needs it: what it answers from, what it will not do, and that every figure
    on screen can be opened to the sentence it was read out of. No count of
    what is held here appears in it, because no count appears anywhere. */
-function aboutCard() {
-  return `<div class="about">
-    <div class="k">about this tool</div>
-    <h3>I answer questions about graphene from measurements read out of
-      published papers.</h3>
-    <p>Every figure I give you comes with the sentence it was taken from and a
-      link to the paper. You never have to take a number on trust, which is
-      the point: the useful thing about published measurements is not the
-      average, it is that you can go and check one.</p>
-    <h4>What I can do</h4>
-    <ul class="abt">
-      <li><b>Give you a property</b> &mdash; and the spread across everything
-        published, not a single number, because the field rarely agrees.</li>
-      <li><b>Separate samples that are not comparable</b> &mdash; a suspended
-        sheet and the same carbon stirred into a resin are both graphene and
-        sit orders of magnitude apart.</li>
-      <li><b>Compare material systems</b>, show how a figure has moved year by
-        year, and do battery arithmetic with the formula shown.</li>
-      <li><b>Draw the structure</b> where a drawing has been written for it.</li>
-      <li><b>Listen and answer out loud</b> &mdash; press the microphone.</li>
-    </ul>
-    <h4>What I will not do</h4>
-    <ul class="abt">
-      <li>Answer from outside this library. If the papers here do not cover
-        your question, I say so rather than inventing something.</li>
-      <li>Give advice, prices or predictions.</li>
-      <li>State a figure I cannot show you the source sentence for.</li>
-    </ul>
-    <p class="dim">Measurements that fail a check are kept and marked rather
-      than hidden, so you can see what I did not vouch for.</p>
-  </div>`;
+function aboutCard(question) {
+  return window.About ? About.card(question) : "";
 }
 
 function renderAnswer(a) {
@@ -2527,13 +2804,39 @@ function followupRow(list) {
         ${f.why ? `<i>${esc(f.why)}</i>` : ""}</button>`).join("")}</div></div>`;
 }
 
+/* The reference entry, drawn one way wherever it appears.
+ *
+   It shows up in two places - as the whole of a definition answer, and under
+   the figures of a property answer - and it was written out twice, which is
+   how two copies of one thing drift apart. `sentences`, where given, is how
+   much of the summary to show: under a measurement the entry is a footnote
+   and the first two sentences are enough, while a definition answer is the
+   entry and shows all of it.
+
+   The description used to carry `margin-bottom:10px` inline, which is off
+   the spacing scale and was overriding the 12px every other paragraph in
+   this card already has. It is a class now and the card's own rule stands. */
+function defCard(c, sentences) {
+  const summary = sentences
+    ? String(c.summary || "").split(/(?<=[.!?])\s+/).slice(0, sentences).join(" ")
+    : c.summary;
+  return `<div class="defcard"><div class="k">reference entry \u00b7 ${
+    esc(c.category || "")}</div>
+    <h3>${esc(c.title)}</h3>
+    ${c.description ? `<p class="dim entrydesc">${esc(c.description)}</p>` : ""}
+    <p>${esc(summary)}</p>
+    <div class="src2">From ${esc(c.source === "wikipedia" ? "Wikipedia" : c.source || "an open source")},
+      ${esc(c.licence || "")} \u00b7
+      <a href="${esc(c.url)}" target="_blank" rel="noopener">read the full entry</a></div></div>`;
+}
+
 function renderAnswerBody(a) {
   if (a.kind === "about") {
     refSeq = [];
     spreadSeq = [];
     diagramPlaced = false;
     askedToSee = null;
-    return { html: aboutCard(), refs: refSeq };
+    return { html: aboutCard(a.question), refs: refSeq };
   }
   refSeq = [];
   spreadSeq = [];
@@ -2602,13 +2905,7 @@ function renderAnswerBody(a) {
 
   if (a.kind === "concept") {
     const c = a.concept;
-    blocks.push(`<div class="defcard"><div class="k">reference entry \u00b7 ${esc(c.category || "")}</div>
-      <h3>${esc(c.title)}</h3>
-      ${c.description ? `<p class="dim" style="font-size:13.5px;margin-bottom:10px">${esc(c.description)}</p>` : ""}
-      <p>${esc(c.summary)}</p>
-      <div class="src2">From ${esc(c.source === "wikipedia" ? "Wikipedia" : c.source || "an open source")},
-        ${esc(c.licence || "")} \u00b7
-        <a href="${esc(c.url)}" target="_blank" rel="noopener">read the full entry</a></div></div>`);
+    blocks.push(defCard(c));
 
     /* A definition of a thing nobody has seen is a definition they cannot
        use. The drawing is chosen from what was asked and what the entry is
@@ -2741,9 +3038,10 @@ function renderAnswerBody(a) {
        the library can tell them apart and they disagree by more than a
        factor of three, the headline says so rather than making a reader
        find it further down the page. */
-    const ends = a.byForm.length >= 2
-      ? [a.byForm[0], a.byForm[a.byForm.length - 1]] : null;
-    const split = ends && ends[0].median / Math.max(ends[1].median, 1e-12) > 3;
+    const cav = spreadCaveat(a);
+    const sp = cav && cav.forms ? cav.forms : null;
+    const ends = sp ? [sp.high, sp.low] : null;
+    const split = !!sp;
     blocks.push(`<div class="headline"><div class="lbl">median ${esc(f.label.toLowerCase())}${esc(scope)}</div>
       <div class="big">${sig(s.median)}<u>${esc(f.unit)}</u></div>
       <div class="sub">across the measurements in the library
@@ -2754,6 +3052,12 @@ function renderAnswerBody(a) {
         <b>${sig(ends[0].median)} ${esc(f.unit)}</b>; <b>${esc(ends[1].name)}</b>
         it is <b>${sig(ends[1].median)}</b>. Which one you want depends on what
         you are building.</div>` : ""}
+      ${cav && cav.spread ? `<div class="sub warnline">These measurements span
+        <b>${cav.spread.decades} orders of magnitude</b>, from
+        ${sig(cav.spread.min)} to ${sig(cav.spread.max)} ${esc(f.unit)}: a
+        suspended sheet and the same carbon in a resin are both reported here,
+        and they are not one material. The median above is true of no single
+        sample &mdash; take the figure for the shape you mean.</div>` : ""}
       <div class="spreadwrap" data-spread="property"></div></div>`);
 
     /* The shape of the sample before what it was built for: a sheet and a
@@ -2807,6 +3111,16 @@ function renderAnswerBody(a) {
 
     blocks.push(`<div class="srcs">${a.top.slice(0, 4)
       .map((r) => propCard(r, refForProp(r))).join("")}</div>`);
+    /* What the quantity is, under what it measured. A question naming a
+       material and a property is answered with the figures - but a reader
+       who does not know the quantity needs telling, and until now the entry
+       was either the entire answer or thrown away. Below the measurements,
+       where somebody who wanted it can find it and somebody who did not has
+       already had their answer. */
+    if (a.concept) {
+      const c = a.concept;
+      blocks.push(defCard(c, 2));
+    }
     blocks.push(`<div class="gap"><h3>What this does not settle</h3><p>
       ${a.flagged ? `${a.flagged} of these were flagged by a check and are excluded from the
         figures above; they stay visible under Measurements. ` : ""}Every figure was read from one
@@ -3365,13 +3679,23 @@ function youSaid(question) {
  * of the attempt is not lost - the trail beside it lists every step the
  * rules took - but a dead end stops being dressed as a result.
  */
+/* What a stream that stopped mid-answer is called, so the one place that
+   retries and the one that explains can agree about it. */
+const DROPPED = "The connection dropped before the answer arrived.";
+
 const HANDOVER = {
   agent: { now: "Looking further.",
            then: "Researched further, because the library had no answer by rule." },
   mine: { now: "Checking the data you added.",
           then: "Answered from the data you added." },
-  instant: { now: "Falling back to the library.",
-             then: "Answered from the library." },
+  /* Coming back from the agent, the line has to say that the agent was
+     tried and did not finish. "Answered from the library." reads as a
+     choice; a reader on a dropped connection sees the fallback, assumes
+     it is the answer the tool meant to give, and concludes the tool is
+     wrong. It was tried, it failed, and saying so is the difference
+     between a worse answer and an apparently broken one. */
+  instant: { now: "The agent could not finish. Falling back to the library.",
+             then: "The agent could not finish, so this is what the library has." },
 };
 
 function handover(turn, to, why) {
@@ -3871,7 +4195,8 @@ const FP = { confidence: "confidence", battery_type: "battery_type", graphene_fo
 function paintFacets() {
   Object.keys(FL).forEach((k) => {
     const host = $("f-" + k); if (!host) return;
-    const items = (DATA.facets[k] || []).slice(0, k === "material_system" ? 18 : 12);
+    const items = (((DATA || {}).facets || {})[k] || [])
+      .slice(0, k === "material_system" ? 18 : 12);
     host.innerHTML = `<h3>${esc(FL[k])}</h3>` + items.map((it) => {
       const col = k === "battery_type" ? hue(BHUE, it.value) : k === "graphene_form" ? hue(FHUE, it.value)
         : k === "confidence" ? (it.value === "flagged" ? "var(--flag)" : "var(--c0)") : null;
@@ -4117,12 +4442,43 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ── boot ───────────────────────────────────────────────── */
+/* A 404 is not the library.
+ *
+   The fallback was `fetch("data.json").then((r) => r.json())` with no look
+   at the status, and a service answers a missing file with a JSON body of
+   its own - so a deployment without that file assigned {detail: "Not Found"}
+   to the library and carried straight on. Nothing threw, so the message
+   written for exactly this case never appeared. Instead the facets painted
+   against rows that were not there, and the first question asked threw
+   inside the concept search, which is what a visitor saw: a page that had
+   loaded and did not work.
+
+   Judged by status and then by shape, because a server that answers 200
+   with an error page is the same fault wearing a different number. The
+   shape test is `rows`, which every caller of this treats as present. */
+async function loadLibrary(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+  const d = await r.json();
+  if (!d || !Array.isArray(d.rows)) throw new Error(`${url} did not return the library`);
+  /* Everything the screen reads, present even when the library is older
+     than the code that reads it. One place, rather than a guard at every
+     use: a missing section means an empty one, never a thrown page. */
+  for (const k of ["rows", "properties", "property_families", "passages",
+                   "concepts", "compounds", "calculators"])
+    if (!Array.isArray(d[k])) d[k] = [];
+  for (const k of ["facets", "brief", "stats"])
+    if (!d[k] || typeof d[k] !== "object") d[k] = {};
+  return d;
+}
+
 async function loadData() {
   try {
-    const probe = await fetch("api/bundle", { headers: { accept: "application/json" } });
-    if (probe.ok) { DATA = await probe.json(); API = true; return; }
-  } catch (e) { /* static deployment */ }
-  DATA = await fetch("data.json").then((r) => r.json());
+    DATA = await loadLibrary("api/bundle", { headers: { accept: "application/json" } });
+    API = true;
+    return;
+  } catch (e) { /* no service, or not one that serves the library: the file */ }
+  DATA = await loadLibrary("data.json");
 }
 
 /* The library is ready, or is about to be. Anything that cannot answer
@@ -4510,6 +4866,12 @@ async function askAgent(question, opts = {}) {
   $("chips").hidden = true;
   working(true);
   let failed = null;              // set when the run ends without an answer
+  /* A stream that simply stops - which is what a weak connection does to a
+     ten-second streamed POST - ends the read loop with no error and no
+     answer. Nothing noticed, so the run fell through to the library and the
+     line above it said "Answered from the library", as though that had been
+     the choice. */
+  let gotAnswer = false;
 
   /* Into the turn the question was asked in, where one is given, so a
      handed-over question stays one exchange. The steps panel is the one
@@ -4665,6 +5027,7 @@ async function askAgent(question, opts = {}) {
           if (waiting) waiting.step();
         }
         else if (ev.type === "answer") {
+          gotAnswer = true;
           anim.live = false;
           anim.done();
           hush();                      // the wait is over before a word of it
@@ -4753,12 +5116,21 @@ async function askAgent(question, opts = {}) {
         }
       }
     }
+    if (!gotAnswer && !failed) {
+      // The stream ended without saying why. On a phone that is almost
+      // always the connection rather than the agent, and one more attempt
+      // is cheaper than a wrong answer - but only one.
+      failed = DROPPED;
+    }
   } catch (err) {
     anim.live = false;
     hush();
     anim.stop(); if (stage) stage.remove();
     failed = String(err.message || err);
-    if (opts.from) {
+    /* Only where there is nothing to cover. An answer that arrived and was
+       followed by an error is still an answer, and a failure card painted
+       over it would be the one thing on screen that is untrue. */
+    if (opts.from && !gotAnswer) {
       out.innerHTML = `<div class="refusal"><h3>The agent could not be reached</h3>
         <p>${esc(plainError(failed))}</p></div>`;
     }
@@ -4766,7 +5138,25 @@ async function askAgent(question, opts = {}) {
     // However this turn ended, it is over and it must not still be ticking.
     hush();
     busy = false; $("send").disabled = false; working(false); working(false);
-    if (failed && !opts.from) {
+    /* One more go, into the same turn, when the connection dropped rather
+       than the agent refusing. Only once, and only for a dropped stream:
+       an agent that answered with an error has answered, and asking again
+       spends a model call to be told the same thing. */
+    if (failed === DROPPED && !opts.retried) {
+      turn.querySelector(".steps")?.remove();
+      turn.querySelector(".research")?.remove();
+      return askAgent(question, { ...opts, retried: true, into: turn });
+    }
+    /* The library answers whenever the agent did not, whichever engine was
+       asked first.
+     *
+       This used to run only when the agent had been asked directly. A
+       question escalated from the library and then dropped mid-stream
+       satisfied neither this branch nor the catch, so nothing was painted
+       at all: an empty reply under a line still saying "Looking further."
+       Falling back cannot loop, because the run it starts is marked as
+       coming from the agent and a marked run never escalates. */
+    if (failed && !gotAnswer) {
       /* The agent could not answer. The library always can, and costs
          nothing. The turn is kept either way and the answer lands in it:
          this used to delete the turn when the agent had shown no real

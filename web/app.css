@@ -703,6 +703,11 @@ table.g td.num{text-align:right;font-family:var(--mono);font-size:12.5px}
 .defcard .k{font:500 11px var(--mono);color:var(--acc);letter-spacing:.04em}
 .defcard h3{font:400 29px var(--display);letter-spacing:-.015em;margin:8px 0 12px}
 .defcard p{font-size:15.5px;line-height:1.68;margin:0 0 12px;max-width:72ch}
+/* The entry's one-line description, smaller than its summary. It was an
+   inline style carrying an off-scale 10px margin; the card's own 12px
+   stands now. Specificity 0,2,1 beats `.defcard p`, which is why the
+   element is named here rather than the class alone. */
+.defcard p.entrydesc{font-size:13.5px}
 .defcard .src2{font-size:12px;color:var(--ink-3)}
 
 /* Between the drawer and the full sidebar the rail is 68px, which is room
@@ -1893,6 +1898,9 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .about h4{font:600 12px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;
   color:var(--ink-3);margin:24px 0 12px}
 .about p{font:450 14px/1.65 var(--sans);color:var(--ink-2);margin:0 0 12px}
+/* .dim on its own loses to .about p, so the closing aside on every one of
+   these cards was reading at full strength. */
+.about p.dim{color:var(--ink-3)}
 .about ul.abt{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .about ul.abt li{font:450 14px/1.6 var(--sans);color:var(--ink-2);
   padding-left:16px;position:relative}
