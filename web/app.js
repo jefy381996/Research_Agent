@@ -2051,8 +2051,20 @@ function propertyAnswer(question, low, fam) {
   const byApp = groupBy(used, "application", "value", 3).slice(0, 7);
   const byForm = formGroups(used);
   const sorted = [...used].sort((a, b) => b.value - a.value);
+  /* The reference entry for the property, where there is one, carried along
+     with the figures rather than instead of them.
+   *
+     A question naming a material and a property is a question about the
+     measurements, so they are the answer and the headline. But somebody who
+     does not already know what Young's modulus is needs telling, and the
+     entry used to be the whole answer or none of it: "What is the Young's
+     modulus of graphene?" returned the definition over the measurements, and
+     putting the measurements first threw the definition away. It goes under
+     them now, which is the order the question asks for. */
+  const entry = (findConcepts(fam.label, 1) || [])[0] || null;
   return {
     kind: "property", question, family: fam, application, material,
+    concept: entry && entry._score >= CONCEPT_FLOOR ? entry : null,
     stats, byApp, byForm,
     rows: sorted,
     top: sorted.slice(0, 6),
@@ -2578,6 +2590,32 @@ function followupRow(list) {
         ${f.why ? `<i>${esc(f.why)}</i>` : ""}</button>`).join("")}</div></div>`;
 }
 
+/* The reference entry, drawn one way wherever it appears.
+ *
+   It shows up in two places - as the whole of a definition answer, and under
+   the figures of a property answer - and it was written out twice, which is
+   how two copies of one thing drift apart. `sentences`, where given, is how
+   much of the summary to show: under a measurement the entry is a footnote
+   and the first two sentences are enough, while a definition answer is the
+   entry and shows all of it.
+
+   The description used to carry `margin-bottom:10px` inline, which is off
+   the spacing scale and was overriding the 12px every other paragraph in
+   this card already has. It is a class now and the card's own rule stands. */
+function defCard(c, sentences) {
+  const summary = sentences
+    ? String(c.summary || "").split(/(?<=[.!?])\s+/).slice(0, sentences).join(" ")
+    : c.summary;
+  return `<div class="defcard"><div class="k">reference entry \u00b7 ${
+    esc(c.category || "")}</div>
+    <h3>${esc(c.title)}</h3>
+    ${c.description ? `<p class="dim entrydesc">${esc(c.description)}</p>` : ""}
+    <p>${esc(summary)}</p>
+    <div class="src2">From ${esc(c.source === "wikipedia" ? "Wikipedia" : c.source || "an open source")},
+      ${esc(c.licence || "")} \u00b7
+      <a href="${esc(c.url)}" target="_blank" rel="noopener">read the full entry</a></div></div>`;
+}
+
 function renderAnswerBody(a) {
   if (a.kind === "about") {
     refSeq = [];
@@ -2653,13 +2691,7 @@ function renderAnswerBody(a) {
 
   if (a.kind === "concept") {
     const c = a.concept;
-    blocks.push(`<div class="defcard"><div class="k">reference entry \u00b7 ${esc(c.category || "")}</div>
-      <h3>${esc(c.title)}</h3>
-      ${c.description ? `<p class="dim" style="font-size:13.5px;margin-bottom:10px">${esc(c.description)}</p>` : ""}
-      <p>${esc(c.summary)}</p>
-      <div class="src2">From ${esc(c.source === "wikipedia" ? "Wikipedia" : c.source || "an open source")},
-        ${esc(c.licence || "")} \u00b7
-        <a href="${esc(c.url)}" target="_blank" rel="noopener">read the full entry</a></div></div>`);
+    blocks.push(defCard(c));
 
     /* A definition of a thing nobody has seen is a definition they cannot
        use. The drawing is chosen from what was asked and what the entry is
@@ -2858,6 +2890,16 @@ function renderAnswerBody(a) {
 
     blocks.push(`<div class="srcs">${a.top.slice(0, 4)
       .map((r) => propCard(r, refForProp(r))).join("")}</div>`);
+    /* What the quantity is, under what it measured. A question naming a
+       material and a property is answered with the figures - but a reader
+       who does not know the quantity needs telling, and until now the entry
+       was either the entire answer or thrown away. Below the measurements,
+       where somebody who wanted it can find it and somebody who did not has
+       already had their answer. */
+    if (a.concept) {
+      const c = a.concept;
+      blocks.push(defCard(c, 2));
+    }
     blocks.push(`<div class="gap"><h3>What this does not settle</h3><p>
       ${a.flagged ? `${a.flagged} of these were flagged by a check and are excluded from the
         figures above; they stay visible under Measurements. ` : ""}Every figure was read from one

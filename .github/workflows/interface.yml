@@ -1,0 +1,179 @@
+# Does the interface still answer correctly - checked on every push.
+#
+# This exists because of a gap that let real faults ship. Twenty-two suites
+# drive the interface in a real browser; only twelve of them ran anywhere, and
+# they ran inside the weekly collection job, behind an hour and a half of
+# scraping. So a wrong answer could be committed on a Monday and nothing would
+# notice until Sunday morning - and the ten suites that were in no workflow at
+# all, routing.js among them, would not notice then either. routing.js is the
+# suite written specifically to check which kind of answer each question gets,
+# which is exactly the fault being reported: definitions where a measurement
+# was asked for, and one stock reply to every question about the tool itself.
+#
+# Nothing here needs collecting. db.connect() unpacks the packed library on
+# first use, and /api/bundle is served from it, so the whole gate is: install,
+# start the service, drive the browser. That is minutes, not hours, which is
+# what makes it affordable on every push.
+#
+# Two jobs rather than one list, so they run side by side and a red tick says
+# which half broke: whether the answers are right, or whether the screen is.
+#
+# Two suites are deliberately left to the weekly job. frame_cost fails for
+# being slow rather than for being wrong, and frame timing on a shared runner
+# is noise. voice_latency has a known intermittent check ("pressing it again
+# stops the voice at once") and a gate that goes red by itself teaches people
+# to ignore it.
+
+name: Interface checks
+
+on:
+  # Every branch, on every push. Not `pull_request` as well: a pull request
+  # here always comes from a branch in this repository, so its commits have
+  # already been checked by the time it opens, and listing both would run
+  # the whole gate twice for one commit.
+  push:
+  workflow_dispatch:
+
+concurrency:
+  # A newer push supersedes an older one on the same branch; there is no
+  # reason to finish checking a commit nobody is looking at any more.
+  group: interface-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interface:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Both halves always report. Knowing only that the first one failed
+      # would mean another push to find out about the second.
+      fail-fast: false
+      matrix:
+        include:
+          - group: answers
+            # Is the right answer produced, from the right evidence, and is
+            # the question handed on when the library comes up short.
+            suites: scorecard_ui routing chat followups ranges spread diagrams handoff_ui mydata_ui agent_stage
+          - group: presentation
+            # Is it legible, aligned, animated and speakable.
+            suites: mobile_ui hexspinner membrane transitions voice_ui voice_live voice_hosted voice_mic waiting_sound
+
+    name: ${{ matrix.group }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # Matches the weekly job: requirements.txt is pinned against 3.13.
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install a browser to drive
+        run: |
+          npm --yes exec playwright install-deps chromium >/dev/null 2>&1 || true
+          npm --yes exec --package=playwright -- node -e "require('playwright')" \
+            >/dev/null 2>&1 || npm --yes install playwright >/dev/null 2>&1
+          npx --yes playwright install chromium
+
+      - name: Serve the library the way a visitor gets it
+        run: |
+          # Unpacking the packed database is the first thing that touches it,
+          # and it takes a moment, so it happens here rather than inside the
+          # first browser's page load.
+          python -c "import db; db.ensure_database()"
+          python -m uvicorn api:app --host 127.0.0.1 --port 8099 \
+            > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8099/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          # Assert it, rather than letting a browser fail confusingly later.
+          curl -sf http://127.0.0.1:8099/api/health >/dev/null \
+            || { echo "::error::The service never came up."; cat /tmp/uvicorn.log; exit 1; }
+
+      - name: ${{ matrix.group }}
+        run: |
+          failed=""
+          for suite in ${{ matrix.suites }}; do
+            echo "::group::$suite"
+            if node "tests/$suite.js" http://127.0.0.1:8099/; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::tests/$suite.js failed"
+              failed="$failed $suite"
+            fi
+          done
+          # Every suite runs even when an early one fails, then the step fails
+          # once with the whole list. One push, the full picture.
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi
+
+      - name: What the service logged
+        if: failure()
+        run: cat /tmp/uvicorn.log || true
+
+  # The layout audit is its own job because it is the slowest of them and
+  # says nothing about the other two: nine screen sizes, every section,
+  # checking that nothing overlaps, overflows or sits off the side.
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install a browser to drive
+        run: |
+          npm --yes exec playwright install-deps chromium >/dev/null 2>&1 || true
+          npm --yes exec --package=playwright -- node -e "require('playwright')" \
+            >/dev/null 2>&1 || npm --yes install playwright >/dev/null 2>&1
+          npx --yes playwright install chromium
+
+      - name: Serve the library the way a visitor gets it
+        run: |
+          python -c "import db; db.ensure_database()"
+          python -m uvicorn api:app --host 127.0.0.1 --port 8099 \
+            > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8099/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8099/api/health >/dev/null \
+            || { echo "::error::The service never came up."; cat /tmp/uvicorn.log; exit 1; }
+
+      - name: Is the interface aligned, on every size of screen
+        run: node tests/layout_audit.js http://127.0.0.1:8099/ --budget
+
+  # The calculators and the unit conversions, which have no browser in them.
+  # They were only ever run by the weekly job too, and a wrong unit there is
+  # how a specific energy came out a thousand times too large.
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v

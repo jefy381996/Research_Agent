@@ -71,7 +71,24 @@ const COMMANDS = [
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  /* A static copy has no /api, and the client asks for it anyway: the 404
+     from a probe is the server answering "I am a static copy", which is the
+     answer the interface is built to handle. Counting those made this suite
+     exit non-zero however well it scored, so it was no longer a gate.
+     Anything else that fails to load is a missing file and is a fault, so
+     resource failures are judged by their URL rather than by the console
+     line, which does not carry one. Matched against the whole URL because
+     `new URL(...)` cannot be used here - URL is the name of the address this
+     suite was pointed at, declared above, and it is a string. */
+  const EXPECTED_ABSENT = /\/api\/(?:bundle|voice\/status|agent\/status)(?:\?.*)?$/;
+  page.on("response", (r) => {
+    if (r.status() >= 400 && !EXPECTED_ABSENT.test(r.url()))
+      errors.push(`${r.status()} ${r.url()}`);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+      errors.push(m.text());
+  });
 
   /* The browser's own ears, regardless of whether this machine has a
      speech key configured. tests/voice_hosted.js covers the other path. */

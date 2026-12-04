@@ -36,8 +36,17 @@ const CASES = [
   ["water permeance of graphene oxide membranes", "property"],
   ["EMI shielding effectiveness of graphene composites", "property"],
   ["specific capacitance of rGO supercapacitors", "property"],
-  // a term the library both defines and measures answers with both
-  ["What is the Young's modulus of graphene?", "concept"],
+  /* A term the library both defines and measures still answers with both -
+     the figures first now, and the reference entry under them.
+   *
+     It used to be the other way round, and the definition was the headline
+     over 155 measurements of the thing in the table. That read as the tool
+     not having the numbers, and it was inconsistent with the three lines
+     above: "carrier mobility of graphene" gave the measurements while this
+     gave the dictionary, for no reason a reader could see. This phrasing is
+     one of the suggested questions on the opening screen, so it was also
+     the first thing anybody clicking around was shown. */
+  ["What is the Young's modulus of graphene?", "property"],
   // mechanism, and terms papers write differently from the way people ask
   ["Do graphene separators suppress lithium dendrites?", "sources"],
   // Answered from the knowledge base now that the entry exists; it fell back
@@ -61,7 +70,24 @@ const CASES = [
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  /* A static copy has no /api, and the client asks for it anyway: the 404
+     from a probe is the server answering "I am a static copy", which is the
+     answer the interface is built to handle. Counting those made this suite
+     exit non-zero however well it scored, so it was no longer a gate.
+     Anything else that fails to load is a missing file and is a fault, so
+     resource failures are judged by their URL rather than by the console
+     line, which does not carry one. Matched against the whole URL because
+     `new URL(...)` cannot be used here - URL is the name of the address this
+     suite was pointed at, declared above, and it is a string. */
+  const EXPECTED_ABSENT = /\/api\/(?:bundle|voice\/status|agent\/status)(?:\?.*)?$/;
+  page.on("response", (r) => {
+    if (r.status() >= 400 && !EXPECTED_ABSENT.test(r.url()))
+      errors.push(`${r.status()} ${r.url()}`);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+      errors.push(m.text());
+  });
 
   await page.goto(URL, { waitUntil: "networkidle" });
   await page.waitForFunction(() => window.DATA && window.DATA.rows
