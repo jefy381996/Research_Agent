@@ -176,6 +176,48 @@ const ASKED = [
         over.join(" "));
     }
 
+    /* ── nothing painted leaves the card ────────────────────────────── */
+    /* The lattice is built two columns wider than its box on purpose, so
+       that it is cropped rather than ending in a ragged border. That only
+       works if something does the cropping. Nothing did: the drawing was
+       styled overflow:visible, so the honeycomb painted forty to fifty-six
+       pixels past both sides of its card - over the rounded corner, off the
+       edge of the screen - at every width from a phone to a desktop, and
+       what was meant to read as "this sheet continues" read as a picture
+       that had escaped.
+
+       Measured as the two facts that have to hold together: the geometry
+       overshoots, and the box clips. Asserting only the second would pass
+       just as well on a drawing that had quietly stopped overshooting, and
+       then nobody would know why the rule was there. */
+    const bleed = await page.evaluate((width) => {
+      const host = document.createElement("div");
+      host.style.width = width + "px";
+      document.body.appendChild(host);
+      const out = {};
+      for (const plan of ["lattice", "layers", "forms"]) {
+        const fig = window.Diagrams.draw(host, plan, null);
+        const svg = fig.querySelector("svg");
+        const vb = svg.getAttribute("viewBox").split(" ").map(Number);
+        const b = svg.getBBox();
+        out[plan] = {
+          past: Math.max(0, -b.x, b.x + b.width - vb[2],
+                         -b.y, b.y + b.height - vb[3]),
+          clips: getComputedStyle(svg).overflow !== "visible",
+        };
+      }
+      host.remove();
+      return out;
+    }, name === "phone" ? 342 : 640);
+
+    check(`drawings @ ${name}: the box clips what is drawn past it`,
+      Object.values(bleed).every((d) => d.clips),
+      Object.entries(bleed).filter(([, d]) => !d.clips)
+        .map(([k]) => k).join(", "));
+    check(`lattice @ ${name}: and the sheet is still drawn past it, to be cropped`,
+      bleed.lattice.past > 8,
+      `${bleed.lattice.past.toFixed(1)} units past the edge`);
+
     /* ── the lattice is drawn to the distances it claims ────────────── */
     const scale = await page.evaluate((width) => {
       const host = document.createElement("div");
@@ -221,6 +263,20 @@ const ASKED = [
     check("a question that asks to be shown something is shown it",
       (await page.locator(".dgm").count()) === 1,
       `${await page.locator(".dgm").count()} drawings`);
+
+    /* And it stays inside the card it was put in. The check above would
+       have passed with the honeycomb running off both sides of the screen,
+       because it counts figures rather than looking at them. */
+    const inside = await page.evaluate(() => {
+      const fig = document.querySelector(".dgm");
+      const svg = fig.querySelector("svg");
+      const card = fig.closest(".card") || fig.parentElement;
+      const r = svg.getBoundingClientRect(), c = card.getBoundingClientRect();
+      return { over: Math.max(0, c.left - r.left, r.right - c.right),
+               w: Math.round(r.width) };
+    });
+    check("and it stays inside the card it was put in",
+      inside.over <= 0.5, `${inside.over.toFixed(1)}px past the card`);
 
     await page.goto(URL, { waitUntil: "networkidle" });
     await page.waitForFunction(() => window.DATA && window.DATA.rows

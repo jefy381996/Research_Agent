@@ -194,10 +194,28 @@ const GENERIC = new Set(("point high low good better performance material materi
   + "what which how the and for are with from about their there that this can tell me you "
   + "please does do is was were been have has had").split(" "));
 
+/* One word, however the question happened to spell it.
+ *
+   The first version stripped "es" from anything that ended in it, so
+   "anodes" became "anod" while "anode" stayed "anode" - two spellings of
+   one word that no longer matched each other. Everything downstream counts
+   words: the reference entry titled "Anode" was unreachable from "what are
+   anodes", which came back as quoted passages, and "what are sensors" and
+   "what are transistors" were refused outright while their singulars were
+   answered. Asking in the plural lost the answer.
+
+   So "es" is only a plural ending after a sibilant - boxes, dishes, glasses
+   - and everywhere else the plural is a bare "s": anodes to anode, cycles
+   to cycle, membranes to membrane. Words that end in "s" without being
+   plural are left alone (stress, modulus, analysis), and nothing is stemmed
+   below three letters. */
 const stem = (t) => {
   const l = t.toLowerCase();
-  for (const [s, r] of [["ies", "y"], ["sses", "ss"], ["es", ""], ["s", ""]])
-    if (l.endsWith(s) && l.length - s.length >= 4) return l.slice(0, -s.length) + r;
+  const keep = (n) => l.length - n >= 3;
+  if (l.endsWith("ies") && keep(3)) return l.slice(0, -3) + "y";
+  if (l.endsWith("sses") && keep(2)) return l.slice(0, -2);
+  if (/(?:ch|sh|[sxz])es$/.test(l) && keep(2)) return l.slice(0, -2);
+  if (l.endsWith("s") && !/(?:ss|us|is)$/.test(l) && keep(1)) return l.slice(0, -1);
   return l;
 };
 const terms = (q) => {
@@ -397,6 +415,13 @@ function findConcepts(question, limit = 5) {
   const q = conceptQuery(question);
   const qt = terms(q);
   if (!q) return [];
+  /* The same words, counted the same way, so the entry titled "Anode" is
+     reached by "what are anodes" and not only by "what is an anode". The
+     plural asked for the identical thing and was scored as a near miss,
+     which left it under the floor and sent the question to quoted passages
+     - or, for "what are sensors" and "what are transistors", to a refusal
+     while their singulars were answered outright. */
+  const qs = qt.join(" ");
   const scored = [];
   for (const c of DATA.concepts) {
     // Normalised the same way as the question, so an entry titled either
@@ -407,7 +432,7 @@ function findConcepts(question, limit = 5) {
     // Containment alone is far too loose: "what capacity do silicon graphene
     // anodes reach" contains "silicon", but it is not asking what silicon is.
     // Score by how much of the question the entry's title actually accounts for.
-    if (title === q) score = 1000;
+    if (title === q || (qs && tt.join(" ") === qs)) score = 1000;
     else if (hasWord(q, title))
       score = 200 + Math.round((title.length / Math.max(q.length, 1)) * 650);
     else if (hasWord(title, q))
@@ -2287,7 +2312,67 @@ function propertyAnswer(question, low, fam) {
    recognised by the second and refused by the first. */
 const ABOUT = About.GATE;
 
+/* The words this library actually knows: the titles of its reference
+   entries, the names of its property families, and what its samples were
+   measured on. Used by the net below to tell "what do you have on sensors",
+   which is a question about sensors, from "what do you have for me", which
+   is a question about this tool. Counted once - it walks every row, and the
+   library does not change between questions. */
+let LIBRARY_WORDS = null;
+function libraryWords() {
+  if (LIBRARY_WORDS && LIBRARY_WORDS.from === DATA.concepts) return LIBRARY_WORDS.set;
+  const set = new Set();
+  const add = (s) => { for (const t of terms(s || "")) set.add(t); };
+  for (const c of DATA.concepts || []) add(c.title);
+  for (const f of DATA.property_families || []) { add(f.label); add(f.key); }
+  for (const r of DATA.rows || []) add(r.application);
+  LIBRARY_WORDS = { from: DATA.concepts, set };
+  return set;
+}
+
+function namesSomethingHere(question) {
+  const set = libraryWords();
+  return terms(question).some((t) => set.has(t));
+}
+
+/* The net under the answering engine.
+ *
+ * The gate above is a list of wordings, and however long it gets, somebody
+ * will ask in one that is not on it. Measured on forty-five ordinary
+ * questions about this application, one reached the gate: "can you generate
+ * images", "are you free", "do you store my data" and forty others fell
+ * through to the library, which refused them - or, worse, answered them
+ * with quoted graphene papers, because "free" and "fast" are words that
+ * appear in the literature.
+ *
+ * So after the library has had its turn: if it came up empty, and the
+ * question speaks to this application rather than naming anything this
+ * library knows, it is answered as a question about this application. The
+ * order matters. Asking first would swallow "what do you have on sensors";
+ * asking last means the choice is only ever between this answer and a dead
+ * end, and "Not in the library" is a thing this tool may say about graphene
+ * and may not say about itself. */
+const DEAD_END = new Set(["refused", "passages"]);
+
 function buildAnswer(question) {
+  const a = libraryAnswer(question);
+  if (!DEAD_END.has(a.kind) || a.blocked) return a;
+  if (!window.About) return a;
+  if (!About.addressed(question) && !About.matched(question)) return a;
+  if (namesSomethingHere(question)) return a;
+  return aboutAnswer(question);
+}
+
+function aboutAnswer(question) {
+  // The same shape as every other answer. The first version returned only
+  // a kind, and the paths that run after an answer - escalation, the
+  // researcher's own data, the trail - all read facets and rows off it and
+  // threw before anything reached the screen.
+  return { kind: "about", question, facets: understand(question).facets,
+           metrics: [], rows: [], wanted: "about" };
+}
+
+function libraryAnswer(question) {
   const u = understand(question);
 
   /* A question naming anything measurable is about that thing, not about
@@ -2297,15 +2382,15 @@ function buildAnswer(question) {
   if (ABOUT.test(String(question || "")) && !u.metrics.length
       && !matchProperty(" " + String(question || "").toLowerCase() + " ")
       && !/\bgraphene\b|\brGO\b|\bgraphene oxide\b/i.test(question)) {
-    // The same shape as every other answer. The first version returned only
-    // a kind, and the paths that run after an answer - escalation, the
-    // researcher's own data, the trail - all read facets and rows off it and
-    // threw before anything reached the screen.
-    return { kind: "about", question, facets: u.facets, metrics: [],
-             rows: [], wanted: "about" };
+    return aboutAnswer(question);
   }
 
-  if (u.blocked) return { kind: "refused", question, reason: u.blocked,
+  /* Marked, because this refusal is an answer rather than a dead end: it
+     already says what is wrong with the question, in the question's own
+     terms. The net below leaves it alone - a request for a poem is better
+     answered with "asks for creative writing, not evidence" than with a
+     card about what this tool is for. */
+  if (u.blocked) return { kind: "refused", question, reason: u.blocked, blocked: true,
     why: "The library holds measurements reported in papers, not advice, prices or predictions." };
 
   /* a calculation the researcher supplied the numbers for */
@@ -2541,6 +2626,10 @@ let refSeq = [];
    the citation sequence above it: an index in an attribute, a lookup after. */
 let spreadSeq = [];
 let askedToSee = null, diagramPlaced = false;
+/* What the heading over that drawing says. "What that looks like" is right
+   under an answer about a material and wrong under an answer about this
+   tool, where there is no "that" on screen for it to refer to. */
+let seeTitle = "What that looks like";
 /* Kept so the spoken answer can offer one of them out loud, in the same
    words that will fetch it if the listener says them back. */
 let lastFollowups = [];
@@ -2766,7 +2855,7 @@ function renderAnswer(a) {
   lastFollowups = [];
   const out = renderAnswerBody(a);
   if (askedToSee && !diagramPlaced) {
-    out.html += `<div class="card"><h3>What that looks like</h3>`
+    out.html += `<div class="card"><h3>${esc(seeTitle)}</h3>`
       + diagramHole(askedToSee, null, true) + `</div>`;
   }
   out.html += nextQuestions(a);
@@ -2782,6 +2871,16 @@ function renderAnswer(a) {
    one was the application telling somebody what to want before they had
    asked anything. These come out of the answer in front of them. */
 function nextQuestions(a) {
+  /* An answer about this application offers what somebody who asked that
+     particular question usually wants next. It used to offer the same four
+     graphene questions under every one of them, which made three different
+     questions about the tool produce three turns that looked identical from
+     the kicker down - the row that was supposed to prove this is a
+     conversation proving the opposite. */
+  if (a.kind === "about" && window.About && About.next) {
+    lastFollowups = About.next(a.question, diagramPlaced ? askedToSee : null);
+    return followupRow(lastFollowups);
+  }
   if (!window.Followups) return "";
   lastFollowups = Followups.suggest(a, a.question,
     { verify: buildAnswer, drawn: diagramPlaced });
@@ -2835,7 +2934,19 @@ function renderAnswerBody(a) {
     refSeq = [];
     spreadSeq = [];
     diagramPlaced = false;
-    askedToSee = null;
+    /* Asked what it can draw, it draws. The answer describes three kinds of
+       picture, and the shortest way to be believed about that is for one of
+       them to be underneath it - which is also the right answer to "show me
+       a diagram", where the words are a request and not a question about
+       capability. "Can you generate images" names no subject, so the
+       register has nothing to pick and the sheet itself is drawn: it is the
+       one drawing that answers "what does this tool draw" on its own.
+       Every other topic sets nothing, so nothing is drawn. */
+    const wantsPicture = window.About && window.Diagrams
+      && About.topicFor(a.question).key === "images";
+    askedToSee = wantsPicture
+      ? (Diagrams.pick(a.question) || "lattice") : null;
+    if (wantsPicture) seeTitle = "One of the three, drawn now";
     return { html: aboutCard(a.question), refs: refSeq };
   }
   refSeq = [];
@@ -2845,6 +2956,7 @@ function renderAnswerBody(a) {
      question that asks to be shown something gets the drawing for it where
      one has been written, and nothing where one has not. */
   askedToSee = (window.Diagrams && Diagrams.pick(a.question)) || null;
+  seeTitle = "What that looks like";
   const blocks = [];
 
   if (a.kind === "refused") {
