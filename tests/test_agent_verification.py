@@ -75,6 +75,48 @@ class TestVerificationGate(unittest.TestCase):
         self.assertTrue(report["clean"])
 
 
+class TestAnswersWithNoEvidence(unittest.TestCase):
+    """Some answers were never read out of the library, and checking them
+    against it does active harm.
+
+    Two kinds reach this: a question about the tool itself, answered from
+    describe_self, and a question that has nothing to do with graphene,
+    answered from what the model knows and labelled as such. Neither has a
+    row behind it. Run the ordinary gate over one and every sentence with a
+    digit in it is struck as an uncited claim - so the reader asks who runs
+    a country, gets the right answer, and is shown it with the sentence
+    missing. The checker was right about the evidence and wrong about the
+    question.
+    """
+
+    TOOLS = ['{"median": 1021.3}']
+    IDS = {"E204"}
+
+    def test_a_general_answer_is_not_struck_for_lacking_citations(self):
+        report = agent.verify(
+            "He has held the office since 2014. That is general knowledge "
+            "rather than something read out of the stored papers.",
+            self.TOOLS, self.IDS, evidence=False)
+        self.assertTrue(report["clean"], report)
+        self.assertEqual(report["sentences_with_numbers_uncited"], [])
+        self.assertIn("2014", report["answer"])
+
+    def test_it_says_it_was_not_checked_so_the_badge_can_say_so(self):
+        report = agent.verify("It is a workbench for graphene.",
+                              self.TOOLS, self.IDS, evidence=False)
+        self.assertIs(report["checked"], False)
+
+    def test_an_answer_built_on_evidence_is_still_checked(self):
+        report = agent.verify("Capacity is 1021 mAh/g.", self.TOOLS, self.IDS)
+        self.assertIs(report["checked"], True)
+        self.assertFalse(report["clean"])
+
+    def test_the_default_is_to_check(self):
+        """Nothing that already calls verify() loses its gate by omission."""
+        report = agent.verify("Capacity is 5500 mAh/g.", self.TOOLS, self.IDS)
+        self.assertFalse(report["clean"])
+
+
 class TestTranscriptTrimming(unittest.TestCase):
     def test_an_oversized_conversation_is_brought_back_under_the_limit(self):
         messages = [{"role": "system", "content": "s"}]

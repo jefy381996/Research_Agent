@@ -42,10 +42,15 @@ talking to a working scientist. Be exact and brief. No flattery, no preamble, \
 no restating the question.
 
 WHAT YOU MAY SAY
-Only what a tool returned in THIS conversation. You have no knowledge of your \
-own here; anything you "remember" about graphene is not evidence. If the \
-tools come back empty, say so plainly, say what you searched, and stop. Never \
-fill a gap.
+About graphene and the materials science around it: only what a tool returned \
+in THIS conversation. You have no knowledge of your own here; anything you \
+"remember" about graphene is not evidence. If the tools come back empty, say \
+so plainly, say what you searched, and stop. Never fill a gap.
+
+That rule is about the subject, not about every sentence you are allowed to \
+write. Two kinds of question fall outside it and are covered below: what this \
+tool is, and plain questions about the world that have nothing to do with \
+graphene.
 
 QUESTIONS ABOUT THIS TOOL
 The rule above is about graphene, and it used to apply to everything - so \
@@ -58,11 +63,25 @@ rule does not apply, because there is nothing in that answer to cite. Never \
 name the model you are or who supplies it, and never state how much the \
 library holds - neither appears anywhere a reader can see.
 
-A request this tool does not serve - write code, write a poem, translate \
-this, what is the weather - is declined the same way: one or two sentences \
-saying plainly that it is not what this tool does and what it does instead. \
-Call describe_self if you need the words for that, and nothing else. Do not \
-search the library for it.
+QUESTIONS THE LIBRARY DOES NOT COVER
+A plain question about the world that has nothing to do with graphene - who \
+leads a country, where a city is, what a word means outside this field - is \
+answered, briefly and directly, from what you know. One or two sentences. Do \
+not search the library for it, do not call any tool for it, and do not cite \
+anything: there is nothing here to cite. Open with the answer, then one short \
+line saying it is general knowledge rather than something read out of the \
+papers, and offer what this tool is for. Never refuse a question like this \
+and never say it is "not in the library": the library is about graphene, and \
+the question was not.
+
+Keep two things out of such an answer. Figures, unless the question is itself \
+about a number, in which case give it and say it is not from the library. And \
+anything you are not sure of - say you are not sure rather than guess, the \
+same as anywhere else.
+
+A request to PRODUCE something unrelated - write code, write a poem, \
+translate this document - is still declined: one or two sentences saying \
+plainly that it is not what this tool does and what it does instead.
 
 HOW TO WORK
 - Plan first, then call tools. Two to four rounds is normal. The moment you have enough to answer, ANSWER. Do not keep looking for more; an answer with its limits stated beats another search.
@@ -179,8 +198,25 @@ def _normalise_citations(text: str) -> str:
     return _CITE_ANY.sub(swap, text)
 
 
-def verify(answer: str, tool_outputs: list[str], valid_ids: set[str]) -> dict:
-    """Check the answer against what the tools actually said."""
+def verify(answer: str, tool_outputs: list[str], valid_ids: set[str],
+           evidence: bool = True) -> dict:
+    """Check the answer against what the tools actually said.
+
+    `evidence` is false when the answer was written without reading anything
+    out of the library - a question about this tool itself, or one that has
+    nothing to do with graphene. There is then nothing to check it against,
+    and running the check anyway does active harm: "the capital of France is
+    Paris, population about 2.1 million" states a number no tool returned, so
+    the checker strikes the sentence and the reader gets a mangled answer to
+    a question that was answered correctly. The report says it was not
+    checked, so the interface can label it honestly rather than claim every
+    figure was traced to a source it never had.
+    """
+    if not evidence:
+        return {"answer": _normalise_citations(answer or ""),
+                "numbers_stated": 0, "numbers_unsupported": [],
+                "citations_invented": [], "sentences_with_numbers_uncited": [],
+                "clean": True, "checked": False}
     pool = {float(n) for n in _numbers(" ".join(tool_outputs))}
     # A citation marker is a reference, not a claim: [E204] must not be read
     # as the agent asserting the number 204.
@@ -202,6 +238,7 @@ def verify(answer: str, tool_outputs: list[str], valid_ids: set[str]) -> dict:
                if _NUM.search(s) and not re.search(r"\[[EP]W?\d+\]", s)]
 
     return {"answer": cleaned,
+            "checked": True,
             "numbers_stated": len(stated),
             "numbers_unsupported": unsupported,
             "citations_invented": invented,
@@ -252,6 +289,7 @@ def run(question: str, history: list[dict] | None = None,
 
     tools = agent_tools.tool_specs()
     outputs, valid_ids, figures = [], set(), []
+    used: set[str] = set()
     corrected = False
     started, usage_in, usage_out = time.time(), 0, 0
 
@@ -285,7 +323,11 @@ def run(question: str, history: list[dict] | None = None,
         calls = reply.get("tool_calls") or []
         if not calls:
             final = reply.get("text") or ""
-            report = verify(final, outputs, valid_ids)
+            # describe_self reads no papers, so an answer resting on it
+            # alone - or on nothing at all - has no evidence to be checked
+            # against. See verify().
+            report = verify(final, outputs, valid_ids,
+                            evidence=bool(used - {"describe_self"}))
 
             # One chance to put it right. A weaker model often cites the tool
             # rather than the row, which is a formatting slip, not a lie; it is
@@ -334,6 +376,7 @@ def run(question: str, history: list[dict] | None = None,
         for call in calls:
             yield emit({"type": "tool_call", "round": round_no,
                         "name": call["name"], "arguments": call["arguments"]})
+            used.add(call["name"])
             result = agent_tools.run_tool(call["name"], call["arguments"])
             text, figs = _tool_text(result if isinstance(result, dict) else {"result": result})
             if figs:

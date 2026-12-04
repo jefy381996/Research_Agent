@@ -288,6 +288,77 @@ const ROUTES = [
       && r.chips.join("|") === r.want.join("|")),
     JSON.stringify(about.live.map((r) => ({ q: r.q, got: r.chips, want: r.want }))));
 
+  /* ── instant mode hands both of these on as well ─────────────────────
+     The two engines are a speed choice, not a subject choice, and this is
+     where that broke down. Asked "what do you do" with Instant lit, the
+     card answered - correct, and identical to the card for "what are your
+     capabilities", which is how somebody tapping through the demo learns
+     it has one thing to say about itself. And asked who runs a country, it
+     printed "Not in the library", which is true of the library and reads
+     as a tool that does not know what a question is.
+
+     Both hand over now. The rules still run first and still answer every
+     question they can actually answer; these are the two cases where what
+     they produce is a placeholder rather than an answer, and a placeholder
+     is worth the second it costs to ask something that can do better. */
+  const inst = await page.evaluate(async () => {
+    const was = { available: AGENT.available, replay: AGENT.replay,
+                  saved: AGENT.saved };
+    const realFetch = window.fetch;
+    const nd = (evs) => evs.map((e) => JSON.stringify(e)).join("\n") + "\n";
+    const run = (text) => nd([
+      { type: "start" },
+      { type: "answer", text, verification: { clean: true, checked: false },
+        rounds: 1, seconds: 1 },
+    ]);
+    const QS = [
+      // The two from the report, word for word, plus the one that is not
+      // about this tool at all.
+      "what do you do",
+      "what are your capabilities",
+      "who is the prime minister of india",
+    ];
+    AGENT.available = true; AGENT.replay = false; AGENT.saved = [];
+    let asked = 0;
+    window.fetch = function (u, ...rest) {
+      const url = String(u);
+      if (url.includes("api/agent") && !url.includes("status")) {
+        asked += 1;
+        return Promise.resolve(new Response(run("Answered by the agent.")));
+      }
+      return realFetch.call(this, u, ...rest);
+    };
+    const rows = [];
+    try {
+      for (const q of QS) {
+        document.getElementById("thread").innerHTML = "";
+        await ask(q);
+        // The handover is a second request inside the same turn, so wait
+        // for the prose rather than for ask() to return.
+        for (let i = 0; i < 60; i++) {
+          if (document.querySelector(".out .prose")) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const o = [...document.querySelectorAll(".out")].pop();
+        rows.push({ q,
+          prose: !!(o && o.querySelector(".prose")),
+          card: !!(o && o.querySelector(".about")),
+          refusal: !!(o && o.querySelector(".refusal")),
+          handover: !!document.querySelector(".handover") });
+      }
+    } finally { window.fetch = realFetch; Object.assign(AGENT, was); }
+    return { asked, rows };
+  });
+
+  check("in instant mode, a question about this tool goes to the agent too",
+    inst.rows.slice(0, 2).every((r) => r.prose && !r.card),
+    JSON.stringify(inst.rows.slice(0, 2)));
+  check("and a question the library was never going to hold goes with it",
+    inst.rows[2] && inst.rows[2].prose && !inst.rows[2].refusal,
+    JSON.stringify(inst.rows[2]));
+  check("all three were actually asked, rather than answered from a card",
+    inst.asked === 3, JSON.stringify({ asked: inst.asked }));
+
   /* ── and a different question about itself gets a different answer ───
      One card for every question about this tool is the behaviour of a
      brochure: ask twice and you learn it has one thing to say. Each of

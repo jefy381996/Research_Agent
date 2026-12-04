@@ -3658,13 +3658,36 @@ const NUMERIC_KINDS = ["quantitative", "comparison", "trend", "calculation", "pr
 function worthEscalating(a) {
   if (a.wanted === "blocked") return false;        // the agent would refuse too
 
+  /* A question about this tool goes to the agent, always.
+   *
+   * The rules can recognise that somebody is asking about the tool rather
+   * than about graphene, and that is the whole of what they can do: every
+   * such question gets the one card, because one card is what a rule has.
+   * So "what do you do" and "what are your capabilities" and "can you read
+   * my PDF" and "how recent is this" all came back as the same block of
+   * text, which reads as a tool that has not understood the question -
+   * exactly the impression this card was added to prevent.
+   *
+   * The agent has describe_self and can answer the question that was asked.
+   * Where there is no agent to ask, the handover falls through and the card
+   * is painted after all, which is the branch that already exists. */
+  if (a.kind === "about") return true;
+
   if (a.kind === "refused") {
     if (a.reason === "could not be computed") return true;
-    // Nothing matched. Worth a second opinion only if the question is about
-    // something this library covers at all; otherwise the agent would spend a
-    // call to reach the same refusal.
-    return a.reason === "is not covered by the stored papers"
-        && mentionsDomain(a.question);
+    /* Nothing matched. This used to hand over only when the question named
+     * something the library covers, on the reasoning that the agent would
+     * spend a call to reach the same refusal.
+     *
+     * It reaches a different one. "Not in the library" is the right answer
+     * to "what is the capacity of lithium titanate" and the wrong answer to
+     * "who is the prime minister of India" - the second is not a gap in the
+     * library, it is a question that was never about the library, and
+     * answering it with a dead-end card about stored papers makes the tool
+     * look broken rather than focused. The agent can say what it knows in a
+     * sentence and point back at what this is for, which is what a person
+     * sitting at the desk would do. */
+    return a.reason === "is not covered by the stored papers";
   }
 
   /* Where the measurements are is not what the material is for.
@@ -3712,10 +3735,19 @@ function worthEscalating(a) {
 
 /* Say which near miss triggered the handoff, in the reader's terms. */
 function escalationReason(a) {
+  if (a.kind === "about") {
+    return "That is a question about this tool, and the agent can answer the "
+         + "one actually asked.";
+  }
   if (a.kind === "refused") {
-    return a.reason === "could not be computed"
-      ? "The rules could not work that calculation out."
-      : "Nothing in the stored papers matched closely enough by rule.";
+    if (a.reason === "could not be computed")
+      return "The rules could not work that calculation out.";
+    // Two different misses wearing one sentence. Saying "nothing in the
+    // stored papers matched" about a question that was never about the
+    // stored papers is the dead-end card again, in smaller type.
+    return mentionsDomain(a.question)
+      ? "Nothing in the stored papers matched closely enough by rule."
+      : "That is outside what the library holds, so the agent is taking it.";
   }
   if (a.wanted === "mechanism") {
     return "That asks why something happens, and rules can only match and count.";
@@ -5200,6 +5232,11 @@ async function askAgent(question, opts = {}) {
           const v = ev.verification || {};
           const refs = agentRefs(ev.text);
           const clean = v.clean;
+          /* An answer about this tool, or about something the library was
+             never going to hold, reads no papers - so "every figure traced
+             to a source" is a claim about sources it never had. The report
+             says whether it was checked; the badge says the same. */
+          const checked = v.checked !== false;
           out.innerHTML =
             `<div class="prose">${md(ev.text, refs)}</div>`
             + (ev.figures || []).map((f) =>
@@ -5212,8 +5249,9 @@ async function askAgent(question, opts = {}) {
             + `<div class="acts">
                  <button class="btn" data-save>Save to notebook</button>
                  ${ev.replayed ? `<span class="badge-v">Replayed, identical to before</span>` : ""}
-                 <span class="badge-v ${clean ? "ok" : "warn"}">${clean
-                   ? "Every figure traced to a source"
+                 <span class="badge-v ${!checked ? "" : clean ? "ok" : "warn"}">${
+                   !checked ? "Answered without the library"
+                   : clean ? "Every figure traced to a source"
                    : `${(v.numbers_unsupported || []).length} figure(s) unverified`}</span>
                  <span class="dim">${ev.rounds} steps · ${ev.seconds}s</span></div>`;
           label.textContent = `Worked for ${ev.seconds}s across ${ev.rounds} steps`;
