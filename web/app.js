@@ -1216,7 +1216,10 @@ function voiceAfterAnswer(sentence) {
 
 function runVoiceCommand(cmd) {
   switch (cmd.kind) {
-    case "silence": Voice.shutUp(); vbar(true, "Stopped.", "thinking"); return true;
+    /* Told to be quiet. Stopping talking is only half of it: the ears are
+       shut for as long as anything is being said, so hushing it and leaving
+       it there was a conversation that had gone deaf. */
+    case "silence": Voice.hush(); vbar(true, "Stopped.", "listening"); return true;
     case "exit": stopVoice(); return true;
     case "repeat": voiceSay(VOICE.last || "I have not said anything yet."); return true;
     case "view": {
@@ -1295,9 +1298,13 @@ function heard(transcript) {
   }
 
   vbar(true, question === text ? text : `${text} → ${question}`);
+  /* The question is not written on the voice screen. It goes in the thread
+     and in the strip behind the sheet, both of which are there to be read
+     afterwards; what is on screen during a conversation is the structure
+     and the way out. */
   if (window.VStage && VStage.isOpen()) {
     VStage.state("working");
-    VStage.caption(question);
+    VStage.caption("Working out an answer");
   }
   $("ask").value = question;
 
@@ -1387,7 +1394,11 @@ function startVoice() {
         if (state === "speaking") {
           if (!justTalkingThrough) {
             VStage.state("speaking");
-            VStage.caption(VOICE.last || "");
+            /* A word, not the answer. The answer is being read aloud at
+               this exact moment, and printing it underneath turns a
+               conversation into a page with a voice over it - which is
+               what this screen is for not being. */
+            VStage.caption("Answering");
           }
         } else if (state === "listening" || state === "hearing") {
           if (!VOICE.busy) {
@@ -5133,6 +5144,13 @@ async function askAgent(question, opts = {}) {
           paced = true;
           await sleep(PACE[ev.type] || 320);
         }
+
+        /* Every event, not only the tool calls. In a conversation the clock
+           that decides an answer is never coming starts the moment the
+           question was heard, and the first round of planning is the
+           longest silent stretch of an agent run - so the first byte back
+           is the one that most needs to say that this is alive. */
+        if (window.Voice && Voice.keepAlive) Voice.keepAlive();
 
         /* What is doing the thinking is not the reader's business and not
            the client's either. It used to print the supplier's own name for

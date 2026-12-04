@@ -216,7 +216,14 @@ function check(label, ok, detail) {
      They are shut on purpose between hearing a question and speaking the
      reply, so anything that throws in between would otherwise leave the
      conversation deaf with no sign of why. This waits the real limit out
-     rather than inspecting a timer, because the limit is the behaviour. */
+     rather than inspecting a timer, because the limit is the behaviour.
+
+     The limit moved from twelve seconds to twenty, so this wait moved with
+     it. Twelve fired in the middle of agent answers, which take longer than
+     that on purpose; the clock is now pushed back by every event the agent
+     reports, so it has to cover the longest silent gap between two of them
+     rather than a whole answer. Nothing reports anything here, which is the
+     case being tested. */
   await begin();
   await page.evaluate(() => {
     window.__spy.heard = [];
@@ -231,7 +238,7 @@ function check(label, ok, detail) {
     await page.evaluate(() => Voice.state()) === "thinking",
     await page.evaluate(() => Voice.state()));
   const startsBeforeWait = await page.evaluate(() => window.__rec.starts);
-  await sleep(13000);
+  await sleep(21000);
   check("an answer that never comes does not leave it deaf",
     await page.evaluate(() => Voice.state()) === "listening",
     await page.evaluate(() => Voice.state()));

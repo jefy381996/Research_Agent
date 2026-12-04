@@ -1781,17 +1781,22 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .vstage{position:fixed;inset:0;z-index:90;--lvl:0;
   touch-action:none;overscroll-behavior:contain;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
-  background:color-mix(in srgb,var(--bg) 72%,transparent);
+  /* Nearly solid, not three quarters. At 72% the thread behind it was
+     soft rather than gone, and a headline or a big figure still read
+     through the blur - which on a screen whose whole claim is that there
+     is nothing to read is the one thing it must not do. There is enough
+     left to see that the application is still under there. */
+  background:color-mix(in srgb,var(--bg) 96%,transparent);
   backdrop-filter:saturate(.9) blur(18px);
   -webkit-backdrop-filter:saturate(.9) blur(18px);
   animation:fade-in var(--t-slow) var(--e-out) both}
 .vstage[hidden]{display:none}
-/* The stop button is the one thing here that is meant to be pressed, so it
+/* The end button is the one thing here that is meant to be pressed, so it
    gets its taps back without getting the panning back with them. */
 .vstage-stop{touch-action:manipulation;-webkit-user-select:auto;user-select:auto}
 .vstage-in{position:absolute;inset:0;display:grid;
-  grid-template-rows:auto auto auto auto;justify-items:center;align-content:center;
-  gap:24px;text-align:center;
+  grid-template-rows:auto auto;justify-items:center;align-content:center;
+  gap:40px;text-align:center;
   /* viewport-fit=cover means the notch and the home bar are ours to avoid */
   padding:max(32px,env(safe-area-inset-top)) max(32px,env(safe-area-inset-right))
           max(32px,env(safe-area-inset-bottom)) max(32px,env(safe-area-inset-left))}
@@ -1805,30 +1810,28 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
   transition:transform var(--t-reg) var(--e-out),opacity var(--t-slow) var(--e-out)}
 .vstage-orb .hexspin{width:100%;height:100%}
 .vstage-orb .hexspin polygon{stroke-width:1.6}
+/* Working, it draws back and keeps turning. It used to slide up to make
+   room for the steps underneath; there are no steps underneath any more, so
+   it stays where it is and the screen does not go lopsided. */
 .vstage[data-state="working"] .vstage-orb{
-  transform:translate3d(0,-20px,0) scale(.46);opacity:.8}
+  transform:translate3d(0,0,0) scale(.62);opacity:.85}
 .vstage[data-state="speaking"] .vstage-orb{
   transform:translate3d(0,0,0) scale(.94)}
 
-.vstage-cap{margin:0;max-width:34ch;font:450 16px/1.5 var(--sans);color:var(--ink-2);
-  min-height:24px}
-.vstage[data-state="speaking"] .vstage-cap{color:var(--ink)}
+/* Said, not shown. One word for a screen reader, off the screen for
+   everybody else: a conversation is listened to, and the answer being read
+   aloud does not also need to be read. */
+.vstage-cap{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;
+  overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 
-/* The steps, downward, the newest one lit. No panel and no tool names. */
-.vstage-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;
-  min-height:32px}
-.vstage-step{font:450 15px/1.45 var(--sans);color:var(--ink-3);
-  animation:rise-in var(--t-slow) var(--e-out) both}
-.vstage-step.is-now{color:var(--acc);font-weight:500}
-.vstage-stop{font-size:13px;padding:8px 16px}
+/* The only thing on this screen to read, and the only thing to press. */
+.vstage-stop{font-size:14px;padding:12px 24px;border-radius:999px}
 
 @media(max-width:640px){
   .vstage-orb{width:min(58vw,240px);height:min(58vw,240px)}
-  .vstage-cap{font-size:15px}
-  .vstage-step{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){
-  .vstage,.vstage-step{animation:none}
+  .vstage{animation:none}
   .vstage-orb{transition:none}}
 
 

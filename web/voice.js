@@ -359,7 +359,19 @@
      out why. So waiting has a time limit, after which it goes back to
      listening. Nothing else in the page can be relied on to do this,
      because the whole point is that something in the page went wrong. */
-  const THINKING_LIMIT_MS = 12000;
+  /* Twenty seconds, not twelve, and pushed back by keepAlive on every sign
+     of work.
+
+     Twelve was measured against the rules engine, which answers in under a
+     second. The agent plans its own search and routinely takes half a
+     minute, and keepAlive used to hold off the idle clock only - so the
+     clock meant to catch a lost answer fired in the middle of a perfectly
+     good one, announced a fault, and opened the ears while the work went
+     on. Now every event the agent reports pushes it back, so this number
+     only has to cover the longest silent gap between two of them rather
+     than the whole answer. A clock cannot tell waiting from broken; the
+     page can, and it says so. */
+  const THINKING_LIMIT_MS = 20000;
   let thinkingTimer = 0;
 
   function setState(s, detail) {
@@ -421,8 +433,14 @@
   const END_SILENCE_MS = 900;  // quiet this long means the sentence is over
   const MAX_UTTER_MS = 15000;  // a hard stop, so nothing records for ever
 
+  const MAX_RECORD_MS = 25000; // nothing holds the recorder longer than this
+
   let recorder = null, chunks = [], utterTimer = 0;
   let roomFloor = 0, roomUntil = 0, speechFrom = 0, quietFrom = 0;
+  /* The room, once measured, is remembered for the rest of the
+     conversation, and when the recorder started. Both exist because of the
+     same fault - see beginHostedListening and listenForTheEnd. */
+  let roomKnown = 0, recFrom = 0;
 
   const canRecord = () => typeof global.MediaRecorder === "function";
 
@@ -467,8 +485,17 @@
         send(new Blob(parts, { type: parts[0].type || "audio/webm" }));
       };
       recorder = r;
-      roomFloor = 0; roomUntil = Date.now() + CAL_MS;
-      speechFrom = 0; quietFrom = 0;
+      /* The room is measured once a conversation, not once a sentence.
+         Measuring it again every time the ears reopen sounds harmless and
+         is not: the ears reopen in the middle of a sentence when somebody
+         talks over an answer, so the half second of "room" was their voice.
+         The floor came out at speaking level, nothing afterwards could rise
+         above it, the sentence was never recognised as having started or
+         finished, and the question was lost with the recorder still
+         running. */
+      if (roomKnown > 0) { roomFloor = roomKnown; roomUntil = 0; }
+      else { roomFloor = 0; roomUntil = Date.now() + CAL_MS; }
+      speechFrom = 0; quietFrom = 0; recFrom = Date.now();
       try { r.start(); } catch (e) { recorder = null; fallBackToBrowserEars(); return; }
       listenForTheEnd();
     });
@@ -480,8 +507,26 @@
     utterTimer = setInterval(() => {
       if (!recorder || state === "speaking" || state === "thinking") return;
       const now = Date.now();
+      /* A stop condition that does not depend on hearing anything. Every
+         other branch below needs the loudness to have crossed the floor at
+         some point; where it never does - a room that got louder after it
+         was measured - there was nothing at all to end the recording, and
+         it ran until the conversation did. */
+      if (now - recFrom > MAX_RECORD_MS) { finishUtterance(); return; }
       const rms = level();
-      if (now < roomUntil) { if (rms > roomFloor) roomFloor = rms; return; }
+      if (now < roomUntil) {
+        /* Remembered only if what was measured looks like a room. Somebody
+           who taps the microphone and starts talking at once is measured
+           while they talk, and a floor at speaking level kept for the rest
+           of the conversation would be worse than measuring it again every
+           sentence. Above the threshold that counts as a voice, it is
+           thrown away and the next sentence measures afresh. */
+        if (rms > roomFloor) {
+          roomFloor = rms;
+          roomKnown = rms < START_MIN ? rms : 0;
+        }
+        return;
+      }
       if (rms > Math.max(roomFloor * START_MARGIN, START_MIN)) {
         quietFrom = 0;
         if (!speechFrom) speechFrom = now;
@@ -676,7 +721,15 @@
         loudSince = 0;
         // Somebody is talking over the answer. Stop talking and listen.
         shutUp();
-        if (want && beginListening()) setState("listening", "interrupted");
+        if (!want) return;
+        /* The state moves whether or not the ears came up on the first
+           attempt. It used to move only on success - and the retry that
+           exists for exactly that case refuses to run while the state says
+           "speaking", so one failed restart in the middle of an answer left
+           the conversation permanently deaf with no way back but the
+           button. */
+        beginListening();
+        setState("listening", "interrupted");
       }
     }, TICK_MS);
   }
@@ -852,8 +905,14 @@
     const gen = ++speechGen;
     /* The microphone is opened alongside the first word rather than before
        it. Interrupting needs it, and nothing else does, so the answer has
-       no reason to wait for the device. */
-    openMic().catch(() => {});
+       no reason to wait for the device.
+       The watcher is started again once the device has actually arrived:
+       on the first answer of a conversation it can be asked for before the
+       permission has been granted, and a watcher with nothing to watch
+       quietly returns - which made the first answer the one nobody could
+       talk over. */
+    openMic().then(() => { if (state === "speaking") startWatching(); })
+             .catch(() => {});
     if (hosted && hosted.speak) speakHosted(said, done, gen);
     else speakWithSynth(said, done, gen);
     return true;
@@ -870,6 +929,21 @@
     const ok = speak(said, null);
     if (!ok) narrating = false;
     return ok;
+  }
+
+  /* Stop talking and listen.
+
+     shutUp on its own is what every path that is about to say something
+     else calls, so it must not open the ears - the next thing to happen is
+     speech. This is the other case: somebody said "stop", and nothing is
+     coming next. The ears are shut while anything is being said, so
+     hushing it and going no further left a conversation that was deaf
+     until the button had been pressed twice. */
+  function hush() {
+    shutUp();
+    if (!want) { setState("off"); return; }
+    beginListening();
+    setState("listening");
   }
 
   function shutUp() {
@@ -895,6 +969,7 @@
     onState = opts.onState || null;
     want = true;
     restarts = 0;
+    roomKnown = 0;         // a new conversation measures the room afresh
     heardSomething();      // start the clock that gives the device back
     // Ask for the microphone up front, so the permission prompt happens on
     // the tap that asked for it rather than halfway through an answer.
@@ -930,7 +1005,17 @@
      and the microphone is still held - blocking every other application
      that wants it, with nothing on screen to explain why. */
 
-  const IDLE_MS = 90000;      // nobody has said anything for this long
+  /* Ninety seconds was the wrong number for the one thing this is for.
+     A conversation is somebody asking, listening to half a minute of
+     answer, thinking about it, and asking again - and ninety seconds of
+     that is normal, so the conversation kept ending itself and the
+     microphone had to be pressed again for every other question. It is ten
+     minutes now: long enough that nobody who is still in the room meets it,
+     short enough that a tab left open does not hold the device all day.
+     The real protections are the other three - the end button, switching
+     away from the tab, and leaving the page - and all of them are
+     immediate. */
+  const IDLE_MS = 600000;     // nobody has said anything for this long
   let idleTimer = 0;
 
   function heardSomething() {
@@ -973,7 +1058,7 @@
   }
 
   global.Voice = {
-    supported, listen, stopListening, speak, shutUp,
+    supported, listen, stopListening, speak, shutUp, hush,
     useHostedVoiceIfAvailable,
     isListening: () => state === "listening" || state === "hearing",
     isSpeaking: () => state === "speaking",
@@ -982,7 +1067,18 @@
     narrate,
     /* Something slow is still happening, so do not give up on the person
        who is waiting for it. */
-    keepAlive: () => { if (want) clearTimeout(idleTimer); },
+    keepAlive: () => {
+      if (!want) return;
+      /* Both clocks, not just the idle one. The other is the clock that
+         decides an answer is never coming, and an event arriving from the
+         agent is the proof that it is coming. Setting the same state again
+         is how it is wound back: setState owns that timer, re-arms it on
+         the way through, and says nothing when the state has not actually
+         changed - so there is one copy of the rule rather than two that
+         drift. */
+      clearTimeout(idleTimer);
+      if (state === "thinking") setState("thinking");
+    },
     /* Whether what is being said right now is a progress line rather than
        an answer. The two sound the same to the engine and are completely
        different to the person watching. */
