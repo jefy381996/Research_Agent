@@ -274,16 +274,32 @@ const COMMANDS = [
         results: [Object.assign([{ transcript: "what about rGO" }], { isFinal: true })],
       });
       await wait(60);
-      const whileSpeaking = { earsUp: Fake.up, state: Voice.state(), listening: Voice.isListening() };
+      const whileSpeaking = { earsUp: Fake.up, state: Voice.state(),
+                              listening: Voice.isListening(), heard: seen.length };
 
       // The answer finishes.
       if (pending && pending.onend) pending.onend();
       await wait(60);
       const afterSpeaking = { earsUp: Fake.up, state: Voice.state() };
 
+      /* And a second question, with nothing pressed in between. This is
+         what a conversation is: one turn is a dictation. */
+      Fake.live.onresult({
+        resultIndex: 0,
+        results: [Object.assign([{ transcript: "and for graphene oxide" }],
+          { isFinal: true })],
+      });
+      await wait(60);
+      const secondTurn = { heard: seen.length, earsUp: Fake.up,
+                           state: Voice.state() };
+      if (pending && pending.onend) pending.onend();
+      await wait(60);
+      const afterSecond = { earsUp: Fake.up, state: Voice.state() };
+
       Voice.stopListening();
       await wait(20);
-      return { afterStart, whileSpeaking, afterSpeaking, heard: seen,
+      return { afterStart, whileSpeaking, afterSpeaking, secondTurn,
+               afterSecond, heard: seen,
                stopped: { earsUp: Fake.up, state: Voice.state() }, log };
     } finally {
       window.SpeechRecognition = realRec; window.webkitSpeechRecognition = realWk;
@@ -296,8 +312,13 @@ const COMMANDS = [
     check("a whole turn can be driven", false, "the page did not expose a fakeable engine");
   } else {
     check("pressing the toggle opens the ears", conversation.afterStart === true);
+    /* Counted at the end of the first turn, not at the end of the
+       harness: there is a second question below, and the thing being
+       checked here is that one sentence is handed over once rather than
+       twice - which is what an echo of its own voice used to look like. */
     check("what was said is handed over once",
-      conversation.heard.length === 1 && conversation.heard[0] === "what about rGO",
+      conversation.whileSpeaking.heard === 1
+      && conversation.heard[0] === "what about rGO",
       JSON.stringify(conversation.heard));
     check("the ears are shut before a word is spoken",
       conversation.whileSpeaking.earsUp === false, JSON.stringify(conversation.whileSpeaking));
@@ -307,9 +328,90 @@ const COMMANDS = [
       conversation.afterSpeaking.earsUp === true, JSON.stringify(conversation.afterSpeaking));
     check("and it is listening again, without being asked twice",
       conversation.afterSpeaking.state === "listening", conversation.afterSpeaking.state);
+    /* The complaint this answers: having to go back to the microphone for
+       every question. One answered question is a dictation; two in a row,
+       with nothing pressed in between, is a conversation. */
+    check("a second question is taken without the microphone being pressed again",
+      conversation.secondTurn.heard === 2
+      && conversation.heard[1] === "and for graphene oxide",
+      JSON.stringify({ heard: conversation.heard,
+                       second: conversation.secondTurn }));
+    check("and the ears are shut for the second answer too, then reopened",
+      conversation.secondTurn.earsUp === false
+      && conversation.afterSecond.earsUp === true
+      && conversation.afterSecond.state === "listening",
+      JSON.stringify({ during: conversation.secondTurn,
+                       after: conversation.afterSecond }));
     check("pressing the toggle again shuts everything",
       conversation.stopped.earsUp === false && conversation.stopped.state === "off",
       JSON.stringify(conversation.stopped));
+  }
+
+  /* ── and what is on the screen while it is happening ─────────────────
+     The structure turning, and the way out. Nothing else.
+
+     It used to print what it heard, then the steps it was taking, then the
+     whole answer - which is the same sentence the voice is reading at that
+     moment, so the screen was competing with the speaking for it, and a
+     conversation became a page with a voice over it. What was said is
+     still written in the thread underneath, for afterwards.
+
+     Measured as readable text rather than as absent elements, because the
+     caption is still in the page on purpose: a screen reader needs to be
+     told which of the three states this is, and the stylesheet is what
+     takes it off the screen. A check that counted elements would pass with
+     it at full size. */
+  const stage = await page.evaluate(async () => {
+    if (!window.VStage) return { skipped: true };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    let ended = 0;
+    VStage.open(() => { ended += 1; });
+    await wait(80);
+    const root = document.getElementById("vstage");
+    const readable = () => [...root.querySelectorAll("*")].filter((el) => {
+      if (el.children.length) return false;              // leaves carry the text
+      if (!(el.textContent || "").trim()) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return false;     // clipped out of sight
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none") return false;
+      return parseFloat(cs.opacity || "1") >= 0.05;
+    }).map((el) => el.textContent.trim());
+
+    const seen = {};
+    for (const s of ["listening", "working", "speaking"]) {
+      VStage.state(s);
+      // Everything the engine pushes at it, including what it must not show.
+      VStage.caption("The median is 969 milliamp hours per gram across 412 "
+        + "measurements, and this must never appear on the screen");
+      VStage.step("Searching the measurements");
+      await wait(30);
+      seen[s] = readable();
+    }
+    const spinners = root.querySelectorAll(".vstage-orb .hexspin").length;
+    const stop = root.querySelector(".vstage-stop");
+    const label = stop ? stop.textContent.trim() : "";
+    const tag = stop ? stop.tagName : "";
+    if (stop) stop.click();
+    await wait(30);
+    VStage.close();
+    return { seen, spinners, label, tag, ended };
+  });
+
+  if (stage.skipped) {
+    check("the voice screen can be driven", false, "no VStage on the page");
+  } else {
+    check("one turning structure on the voice screen", stage.spinners === 1,
+      `${stage.spinners}`);
+    check("and in every state, the only thing to read is the way out",
+      ["listening", "working", "speaking"].every((s) =>
+        stage.seen[s].length === 1 && stage.seen[s][0] === "End voice chat"),
+      JSON.stringify(stage.seen));
+    check("which is a button, and says what it does",
+      stage.tag === "BUTTON" && stage.label === "End voice chat",
+      `${stage.tag} ${JSON.stringify(stage.label)}`);
+    check("and pressing it ends the conversation", stage.ended === 1,
+      `${stage.ended}`);
   }
 
   /* The matcher that used to guess at echoes is gone, and must stay gone:

@@ -155,8 +155,17 @@ async function conversation(page) {
   }));
   await sleep(400);
   check("a fourth conversation opens it again", await held(page) === 1);
-  // Ninety seconds of nobody saying anything, without waiting ninety seconds.
-  await page.clock.fastForward("01:35");
+  /* Ten minutes of nobody saying anything, without waiting ten minutes.
+
+     It used to be ninety seconds, and ninety seconds is a pause in a
+     conversation rather than the end of one: somebody asks, listens to half
+     a minute of answer, thinks about it, and asks again. The conversation
+     kept ending itself between questions, which is what made the microphone
+     something to press again for every other question. The number that
+     matters for holding the device is this one, and the three immediate
+     ways out - the end button, switching tab, leaving the page - are each
+     checked above. */
+  await page.clock.fastForward("11:00");
   await sleep(400);
   check("a conversation nobody is having ends by itself", await held(page) === 0,
     `${await held(page)} live track(s) left after 95 seconds of silence`);
