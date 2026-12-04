@@ -921,8 +921,16 @@ def voice_status():
 
 @app.post("/api/voice/transcribe", summary="Turn recorded speech into text")
 def voice_transcribe(file: UploadFile = File(...)):
-    """Audio in, words out. The recording is held in memory and forwarded; it
-    is never written to disk and never stored."""
+    """Audio in, words out.
+
+    The recording is forwarded to the transcription service and kept only
+    for the length of this request - nothing about it is stored, and it is
+    not used for anything else. It is not claimed that it never touches
+    disk: the multipart parser spools a body over a megabyte to a
+    temporary file before this function sees it, and that file is
+    discarded when the request ends. A thirty-second recording is well
+    under that, but "never written to disk" is an absolute, and an
+    absolute in a privacy claim has to be true of every case."""
     key = os.environ.get(ASR_KEY_ENV, "").strip()
     if not (ASR_URL and key):
         raise HTTPException(status_code=503,
