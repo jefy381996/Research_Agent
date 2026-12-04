@@ -162,7 +162,7 @@
         it answers, out loud, in the same words it would have written.</p>
         ${list([
           "<b>It reads the answer, not the screen.</b> A spoken answer is written to be heard &mdash; the figure and its spread, then what to ask next, phrased as something you can say back.",
-          "<b>Your browser does the listening and the speaking</b> where it can. Where a hosted service is configured instead, the recording is held in memory and forwarded, never written to disk and never kept.",
+          "<b>Your browser does the listening and the speaking</b> where it can. Where a hosted service is configured instead, the recording is forwarded to it and kept for the length of that one request, never stored and never used for anything else.",
           "<b>The microphone is released</b> the moment voice stops.",
         ])}
         <p class="dim">The question box still works while voice is on, and
@@ -286,7 +286,7 @@
           "<b>Your own data stays in this browser.</b> Paste a result set in and the server extracts it, hands it back and keeps nothing. The rows live in this browser's storage, which is why they do not follow you to another one.",
           "<b>Your notebook is the same</b> &mdash; saved answers are kept in this browser and nowhere else.",
           "<b>The question itself</b> goes to the server only when the agent is asked to run or you press the live search, because those happen there rather than here.",
-          "<b>Voice recordings</b>, where a hosted service is doing the listening, are held in memory and forwarded; they are never written to disk and never kept.",
+          "<b>Voice recordings</b>, where a hosted service is doing the listening, are forwarded to it and kept for the length of that one request; none of them is stored.",
         ])}
         <p class="dim">A figure you supplied can never be counted as published
         evidence, because it was never on the server to count.</p>`,

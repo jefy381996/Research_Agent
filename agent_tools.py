@@ -68,6 +68,106 @@ def _digest(row):
 
 # ── the tools ──────────────────────────────────────────────────────────────
 
+def describe_self(**_):
+    """What this application is, for a question about the application.
+
+    The agent is told it has no knowledge of its own, which is the right
+    rule for graphene and the wrong one for "who are you": asked about the
+    interface it is answering through, it refused, correctly, on the one
+    question where refusing is useless. The rules engine answers those from
+    a written card, and that card is the same every time - which is fine
+    for a reader and poor for a conversation.
+
+    So the facts live here instead, and the agent writes the answer. They
+    are facts rather than prose on purpose: the agent is meant to answer the
+    question that was actually asked out of them, not to recite a paragraph.
+
+    Two things are deliberately absent. No count of what the library holds,
+    because no figure for that appears anywhere a reader can see. And no
+    name for the model or whoever supplies it, for the same reason.
+    """
+    return {
+        "what_it_is": "A research workbench for graphene. It answers from "
+            "measurements read out of published papers, each kept with the "
+            "sentence that states it and a link to the paper.",
+        "two_engines": {
+            "instant": "Rules matching the question against the stored "
+                "library. No model, no cost, no network; the same question "
+                "gives the same answer every time. It shows the spread "
+                "across everything published rather than one number.",
+            "agent": "This. Plans its own search, calls these tools, and "
+                "writes the answer only from what they return. Every figure "
+                "is checked back against a source before the reader sees "
+                "it, and a badge on the answer says whether that passed.",
+            "handover": "A question the rules cannot shape is handed here "
+                "by itself, with a line on screen saying why.",
+        },
+        "what_it_can_do": [
+            "a property and the spread of every published measurement of it",
+            "samples held apart by form, because a suspended sheet and the "
+            "same carbon in a resin are both called graphene and measure "
+            "orders of magnitude apart",
+            "a comparison between material systems, or a figure's movement "
+            "year by year",
+            "battery arithmetic, with the formula and the inputs shown",
+            "hand-written drawings of the material: the honeycomb to scale, "
+            "the layer counts, the four sample shapes",
+            "charts of the measurements behind an answer, and in agent mode "
+            "a chart plotted from an analysis run over the rows",
+            "measurements read out of text the researcher pastes in",
+            "a conversation out loud, through the microphone",
+            "a live search of the open literature, on request, labelled as "
+            "leads rather than library",
+        ],
+        "what_it_will_not_do": [
+            "answer from outside this library; where the papers do not cover "
+            "a question it says so rather than producing something plausible",
+            "invent a picture from a description: a drawing beside a cited "
+            "measurement has to be as checkable as the measurement",
+            "give advice, prices or predictions, which nobody published",
+            "state a figure it cannot show the source for",
+            "write code or prose, translate, or stand in for a general "
+            "assistant; it is narrow on purpose",
+        ],
+        "how_figures_are_checked": [
+            "against a stated range for that quantity",
+            "against the units it was reported in",
+            "against the rest of its own row",
+            "against what the sentence was actually about",
+            "against what everybody else reported for the same quantity",
+            "one that fails is marked rather than deleted, and left out of "
+            "the headline figures while staying visible",
+        ],
+        "what_checks_cannot_catch": "A plausible figure read out of the "
+            "wrong sentence - a number about the electrolyte filed under the "
+            "electrode. That is why the sentence sits beside every number "
+            "and the paper is one click away.",
+        "where_the_data_comes_from": "Papers from open indexes: abstracts, "
+            "and full text where the publisher allows it. A measurement is "
+            "kept only when a sentence states it. Definitions are quoted "
+            "from open reference sources, named and licensed.",
+        "cost_and_accounts": "Free. No account, no sign-in, no key to "
+            "supply. The agent runs on the server's own key, so a reader is "
+            "never asked to pay.",
+        "privacy": "No login, so nothing is filed under anybody. Data the "
+            "researcher pastes in is extracted by the server and handed "
+            "back; the server keeps none of it, and the rows live in that "
+            "browser alone. The notebook is the same. Voice recordings, "
+            "where a hosted service does the listening, are forwarded to "
+            "it and kept for the length of that one request; none is "
+            "stored.",
+        "exports": "The evidence behind any view comes out as CSV or a "
+            "spreadsheet, carrying the units as reported, the paper and the "
+            "sentence with every row.",
+        "who_made_it": "No name is on it. The claim is that nothing here "
+            "has to be taken on trust: every figure carries the sentence it "
+            "came from and the paper that published it.",
+        "how_to_answer_from_this": "Answer the question that was asked, in "
+            "your own words, briefly. Do not recite this list. State no "
+            "figures and cite nothing - there is nothing here to cite.",
+    }
+
+
 def describe_library(**_):
     conn = _conn()
     try:
@@ -444,6 +544,7 @@ def search_properties(property_key=None, material=None, application=None,
 
 
 REGISTRY = {
+    "describe_self": describe_self,
     "describe_library": describe_library,
     "search_measurements": search_measurements,
     "list_properties": list_properties,
@@ -467,6 +568,13 @@ def _p(**props):
 
 
 SCHEMAS = [
+    ("describe_self", "What this application is, what it can and will not do, "
+     "what it costs, what happens to what the reader types, and how its "
+     "figures are checked. Call this for any question about this tool itself "
+     "rather than about graphene - who you are, what you can do, can you draw "
+     "a picture, is it free, where does my data go, why did you refuse - and "
+     "for a request this tool does not serve. Nothing it returns is cited.",
+     _p()),
     ("describe_library", "What the library contains: every table, its columns and "
      "row count, and the values actually present for material system, chemistry, "
      "graphene form and electrode role. Call this before writing SQL or when a "
