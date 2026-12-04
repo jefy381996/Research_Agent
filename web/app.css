@@ -1921,9 +1921,17 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
    trustworthy as the measurement.
 
    Drawn at the measured pixel width, one unit per pixel, so the lettering is
-   the size the lettering is meant to be. */
+   the size the lettering is meant to be.
+
+   Clipped to that box, which is the whole point of the lattice overshooting
+   it. The sheet is built two columns wider than the drawing on purpose, so
+   that it is cropped rather than ending in a ragged border - graphene is not
+   a fragment, and a neat edge would say it was. With overflow left visible
+   the crop never happened: the honeycomb painted forty to fifty-six pixels
+   past both sides of its card, over the rounded corner and off the screen,
+   at every width from a phone to a desktop. */
 .dgm{position:relative;margin:0;padding:0;border:0}
-.dgm-svg{display:block;width:100%;height:auto;overflow:visible;color:var(--ink-2)}
+.dgm-svg{display:block;width:100%;height:auto;overflow:hidden;color:var(--ink-2)}
 .dgm-cap{font:450 12.5px/1.6 var(--sans);color:var(--ink-3);margin:12px 0 0;
   max-width:68ch}
 

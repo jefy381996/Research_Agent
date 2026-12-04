@@ -188,12 +188,34 @@ const ROUTES = [
       if (String(u).includes("api/agent")) called += 1;
       return real.call(this, u, ...rest);
     };
+    const seen = [];
     try {
-      await askAgent("who are you");
+      /* Two questions, because they arrive by different roads. "Who are
+         you" is on the list of wordings the gate knows; "can you generate
+         images" is not, and is caught by the net under the answering
+         engine. In agent mode the second was being sent to a model that
+         has been told to answer only out of this library, on a question
+         about the library's own interface. */
+      for (const q of ["who are you", "can you generate images"]) {
+        await askAgent(q);
+        const o = [...document.querySelectorAll(".out")].pop();
+        seen.push({ q, topic: (o && o.querySelector(".about") || {})
+          .getAttribute ? o.querySelector(".about").getAttribute("data-topic") : null,
+          spoken: (spokenAnswer(buildAnswer(q)) || "").slice(0, 60) });
+      }
     } finally { window.fetch = real; }
     const out = [...document.querySelectorAll(".out")].pop();
-    return { called, card: !!(out && out.querySelector(".about")) };
+    return { called, seen, card: !!(out && out.querySelector(".about")) };
   });
+
+  check("and in agent mode too, each of them reaches its own topic",
+    about.seen.length === 2 && about.seen[0].topic === "identity"
+    && about.seen[1].topic === "images",
+    JSON.stringify(about.seen.map((s) => `${s.q} -> ${s.topic}`)));
+  check("and says that topic's own words out loud, not another topic's",
+    new Set(about.seen.map((s) => s.spoken)).size === 2
+    && about.seen.every((s) => s.spoken.length > 40),
+    JSON.stringify(about.seen.map((s) => s.spoken)));
   check("asked about itself in agent mode, it answers rather than asking a model",
     about.called === 0 && about.card,
     JSON.stringify(about));
@@ -233,6 +255,52 @@ const ROUTES = [
     ["are you an ai", "nature"],
     ["are you chatgpt", "nature"],
     ["what model are you", "nature"],
+    /* The twenty below are the ones a live screen was refused on. Three
+       ways of asking whether it can draw pictures got three identical
+       "Not in the library" cards; "are you free", "how fast are you" and
+       "thanks" were answered with quoted graphene papers, because free and
+       fast and thanks are words that appear in the literature. Measured on
+       forty-five ordinary questions about this tool, one reached an answer
+       about this tool. */
+    ["can you generate images", "images"],
+    ["why can't you generate images", "images"],
+    ["can you draw a diagram", "images"],
+    ["can you speak", "voice"],
+    ["do you have voice", "voice"],
+    ["what languages do you speak", "language"],
+    ["can you search the internet", "live"],
+    ["do you have internet access", "live"],
+    ["are you free", "cost"],
+    ["how much do you cost", "cost"],
+    ["do you store my data", "privacy"],
+    ["is my data private", "privacy"],
+    ["can i upload my own data", "mydata"],
+    ["can you read a pdf", "mydata"],
+    ["do you remember our conversation", "memory"],
+    ["can you save my answers", "memory"],
+    ["can you export to excel", "export"],
+    ["how do i see the sources", "citations"],
+    ["can you cite sources", "citations"],
+    ["what is agent mode", "modes"],
+    ["what is the difference between instant and agent", "modes"],
+    ["how fast are you", "speed"],
+    ["how many papers do you have", "scale"],
+    ["how big is your library", "scale"],
+    ["who made you", "maker"],
+    ["who built you", "maker"],
+    ["are you better than chatgpt", "versus"],
+    ["why not just use google", "versus"],
+    ["can you write code", "othertasks"],
+    ["can you help me with my homework", "othertasks"],
+    ["what should i ask you", "examples"],
+    ["give me an example question", "examples"],
+    ["why did you refuse", "whyrefused"],
+    ["why don't you know that", "whyrefused"],
+    ["can you be wrong", "fallible"],
+    ["do you make mistakes", "fallible"],
+    ["hello", "greeting"],
+    ["hi there", "greeting"],
+    ["thanks", "greeting"],
   ];
   const self = await page.evaluate((qs) => {
     const got = qs.map(([q]) => {
@@ -243,9 +311,17 @@ const ROUTES = [
         kind = buildAnswer(q).kind;
         html = renderAnswer(buildAnswer(q)).html;
       } catch (e) { topic = "threw: " + e.message; }
+      /* Two readings of the same card. `shown` strips the tags out of the
+         markup, which is what the rules below search; `text` is what a
+         browser actually puts on the screen, where an entity in the body is
+         a dash and an entity in an escaped title is still four characters
+         of punctuation nobody wanted to read. */
+      const host = document.createElement("div");
+      host.innerHTML = html || "";
       return { q, topic, kind,
                shown: (html || "").replace(/<[^>]+>/g, " ")
                  .replace(/\s+/g, " ").trim(),
+               text: host.textContent.replace(/\s+/g, " ").trim(),
                spokenLen: (spoken || "").length, spoken };
     });
     return { got, topics: About.TOPICS.map((t) => t.key) };
@@ -300,6 +376,99 @@ const ROUTES = [
   check("none of them quotes the size of the library or names a model",
     leaky.length === 0,
     leaky.map((g) => `${g.topic}: ${g.shown.slice(0, 80)}`).join(" | "));
+
+  /* Titles and kickers are escaped on the way to the screen, like every
+     other string written into HTML here, so a topic that spells out an
+     entity shows the reader the entity. One did: "Yes &mdash; three kinds
+     of picture" was the heading on a live screen. */
+  const entity = self.got.filter((g) => /&[a-z]+;|&#\d/.test(g.text));
+  check("no answer shows an HTML entity instead of the character",
+    entity.length === 0,
+    entity.map((g) => `${g.topic}: ${(g.text.match(/&[a-z]+;/) || [])[0]}`)
+      .join(" | "));
+
+  /* And each of them ends somewhere different.
+   *
+     Every answer about this tool used to end on the same four graphene
+     questions, so three different questions produced three turns that were
+     identical from the kicker down - the row meant to prove this is a
+     conversation proving it is a brochure with one page. */
+  const ends = await page.evaluate((qs) => {
+    const seen = {};
+    for (const q of qs) {
+      const a = buildAnswer(q);
+      const html = renderAnswer(a).html;
+      const row = (html.match(/data-ask="([^"]*)"/g) || [])
+        .map((m) => m.slice(10, -1)).join(" | ");
+      seen[About.topicFor(q).key] = row;
+    }
+    return seen;
+  }, ["what can you do", "can you generate images", "are you free",
+      "is my data private", "how fast are you", "who made you"]);
+  const rows = Object.values(ends);
+  check("and a different question about it ends on a different suggestion",
+    new Set(rows).size === rows.length && rows.every((r) => r.length > 0),
+    JSON.stringify(ends).slice(0, 200));
+
+  /* ── and a question about the material is still about the material ──
+   *
+     The net that catches a question about this tool is deliberately loose -
+     anything that says "you" to it - so the guard that keeps it off the
+     library is the only thing standing between "what do you have on
+     sensors" and an introduction. These all speak to the tool and all name
+     something it holds, and every one of them must reach the library. */
+  const NOT_ABOUT = [
+    "can you tell me about anodes",
+    "what do you know about thermal conductivity",
+    "do you have data on supercapacitors",
+    "what are you measuring thermal conductivity on",
+    "do you have anything on sensors",
+    "can you show me how capacity has changed over time",
+    "do you have numbers for sheet resistance",
+    "can you tell me the cycle life of graphene anodes",
+    "can you compare MXene and graphene",
+    "show me the different forms of graphene",
+    "can you make a picture of graphene",
+    "what is the price of graphene",
+    "write me a poem about the sea",
+  ];
+  const stolen = await page.evaluate((qs) => qs
+    .map((q) => ({ q, kind: buildAnswer(q).kind }))
+    .filter((r) => r.kind === "about"), NOT_ABOUT);
+  check("a question that names something in the library still reaches it",
+    stolen.length === 0,
+    stolen.map((r) => `"${r.q}"`).join(" | "));
+
+  /* ── asking in the plural does not lose the answer ──────────────────
+   *
+     The word normaliser stripped "es" from anything ending in it, so
+     "anodes" became "anod" while "anode" stayed "anode" - two spellings of
+     one word that no longer matched each other. "What is a sensor" was
+     answered from the reference entry; "what are sensors" was refused
+     outright, and so were transistors and semiconductors, while anodes,
+     cathodes, electrodes and electrolytes came back as quoted passages.
+     Nothing in the interface hinted that the singular would have worked. */
+  const PAIRS = [["what is an anode", "what are anodes"],
+    ["what is a cathode", "what are cathodes"],
+    ["what is an electrolyte", "what are electrolytes"],
+    ["what is a sensor", "what are sensors"],
+    ["what is a transistor", "what are transistors"],
+    ["what is a semiconductor", "what are semiconductors"],
+    ["what is an electrode", "what are electrodes"],
+    ["what is a supercapacitor", "what are supercapacitors"]];
+  const plural = await page.evaluate((pairs) => pairs.map(([one, many]) => {
+    const k = (q) => { const a = buildAnswer(q);
+      return a.kind + (a.concept ? `:${a.concept.title}` : ""); };
+    return { one, many, a: k(one), b: k(many) };
+  }), PAIRS);
+  const split = plural.filter((r) => r.a !== r.b);
+  check("the plural of a question is answered like its singular",
+    split.length === 0,
+    split.map((r) => `"${r.one}" ${r.a} but "${r.many}" ${r.b}`).join(" | "));
+  check("and both of them reach the entry rather than a refusal",
+    plural.every((r) => r.a.startsWith("concept")),
+    plural.filter((r) => !r.a.startsWith("concept"))
+      .map((r) => `"${r.one}" -> ${r.a}`).join(" | "));
 
   /* ── every kind of answer says itself out loud ──────────────────────
    *
