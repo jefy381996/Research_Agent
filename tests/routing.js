@@ -679,11 +679,23 @@ const ROUTES = [
     const shown = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     return { split: !!sp, shown, spoken: spokenAnswer(a),
              high: sp && sp.high.name, low: sp && sp.low.name,
+             highMed: sp && sig(sp.high.median), lowMed: sp && sig(sp.low.median),
              median: a.stats.median };
   });
-  check("where one median covers samples that disagree, the card says so",
-    caveat.split && /average over\s+very different samples/i.test(caveat.shown),
-    `split=${caveat.split}`);
+  /* What is checked is the claim, not the sentence it was first written in.
+     The card used to say "that one figure is an average over very different
+     samples" above the figure; the answer now opens in the words it also
+     says out loud, which name the two shapes and give each one's median.
+     Pinning the old string would have made rewording the answer look like
+     losing the caveat, which is the opposite of what this check is for: so
+     it asks whether a reader is told which shapes disagree and by how
+     much. */
+  check("where one median covers samples that disagree, the answer says so",
+    caveat.split && caveat.shown.includes(caveat.high)
+      && caveat.shown.includes(caveat.low)
+      && caveat.shown.includes(caveat.highMed)
+      && caveat.shown.includes(caveat.lowMed),
+    `split=${caveat.split} shown=${String(caveat.shown).slice(0, 160)}`);
   if (caveat.split) {
     check("and the spoken answer says it too, naming both samples",
       caveat.spoken.includes(caveat.high) && caveat.spoken.includes(caveat.low),
@@ -733,7 +745,14 @@ const ROUTES = [
          rather than a form of words that could be written without them. */
       const ends = [s.min, s.max].map((v) => sig(v));
       return { label, decades, n: s.n,
-               cardSaysSpan: /orders of magnitude/i.test(shown),
+               /* Several forms of words make this claim and all of them
+                  make it. The screen and the voice carry the same sentences
+                  now, and that sentence says either that the figures span
+                  so many orders of magnitude or that no single number
+                  covers them - both of which tell a reader the median is
+                  true of nothing, which is the whole of the point. */
+               cardSaysSpan: /orders of magnitude|no single number covers them|not measurements of one material/i
+                 .test(shown),
                cardHasEnds: ends.every((e) => shown.includes(e)),
                spokenSaysRange: ends.every((e) => spoken.includes(e))
                  || /orders of magnitude/i.test(spoken),

@@ -316,11 +316,16 @@ const ready = (page) => page.waitForFunction(
     await page.waitForTimeout(4500);
     const answered = await page.evaluate(() => {
       const out = [...document.querySelectorAll(".out")].pop();
-      return { text: out ? out.innerText.slice(0, 60) : "",
+      /* Enough of it to reach a figure. An answer opens with a sentence
+         now rather than a number the size of a headline, and sixty
+         characters of "published thermal conductivity depends on the shape
+         of the sample" contains no digits - which read as a refusal to a
+         check looking for one. */
+      return { text: out ? out.innerText.slice(0, 400) : "",
                still: !!document.querySelector(".loadline") };
     });
     check("a question asked before it lands is answered, not refused",
-      /W\/mK|median/i.test(answered.text), answered.text || "(nothing)");
+      /W\/mK|median/i.test(answered.text), answered.text.slice(0, 90) || "(nothing)");
     check("and the line goes once the library is in", !answered.still);
     await ctx.close();
   }
@@ -357,6 +362,95 @@ const ready = (page) => page.waitForFunction(
       spoken.filter((t) => /ask me about graphene/i.test(t)).length <= 1,
       JSON.stringify(spoken.slice(0, 3)));
     await ctx.close();
+  }
+
+  /* ── an answer is a reply, not a dossier ──────────────────────────
+   *
+     Both engines answer the same questions and they did not look like one
+     application doing it. The agent writes a paragraph, hangs its sources
+     on a disclosure and stops; the rules built a column of bordered cards -
+     the figure the size of a headline, then the spread, then the sources as
+     a grid, then what the figures do not settle, then the reference entry,
+     then the related entries - so the same question answered twice gave a
+     chat reply one way and a printed report the other.
+
+     Nothing was deleted. What is measured here is which of it is on screen
+     when the answer lands: the answer in sentences, the picture of the
+     spread behind it, and one line to open for the rest. The furniture is
+     checked by class because that is what it is - a grid of source cards, a
+     "what this does not settle" note, a panel of related entries - and the
+     check is that each one is inside the disclosure rather than above it.
+
+     Four kinds, because each branch builds its own blocks and a rule that
+     holds for a property answer and not for a comparison is not a rule. */
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
+
+    const SHAPES = await page.evaluate(() => {
+      const QS = [
+        ["property", "What is the thermal conductivity of graphene?"],
+        ["quantitative", "What capacity do silicon graphene anodes reach?"],
+        ["concept", "What is graphene?"],
+        ["comparison", "Compare material systems on capacity in lithium-ion anodes"],
+      ];
+      // Furniture: supports an answer, is not one.
+      const FURNITURE = ".srcs, .gap, .csec, .defcard";
+      return QS.map(([want, q]) => {
+        const a = buildAnswer(q);
+        const box = document.createElement("div");
+        box.innerHTML = renderAnswer(a).html;
+        const fold = box.querySelector("details.disclose");
+        const first = box.firstElementChild;
+        const loose = [...box.querySelectorAll(FURNITURE)]
+          .filter((el) => !el.closest("details.disclose"))
+          .map((el) => el.className);
+        return {
+          q, want, kind: a.kind,
+          opensWithProse: !!first && first.classList.contains("prose"),
+          leadWords: (box.querySelector(".prose") || { textContent: "" })
+            .textContent.trim().split(/\s+/).length,
+          hasFold: !!fold,
+          inFold: fold
+            ? [...fold.querySelectorAll(FURNITURE)].length : 0,
+          loose,
+          // Nothing above the fold may be a bordered slab of text with no
+          // picture in it; the cards that stay are the ones drawing something.
+          mutePanels: [...box.children].filter((el) =>
+            !el.closest("details.disclose")
+            && /\bcard\b|\bgrid2\b/.test(el.className)
+            && !el.querySelector(".spreadwrap, svg, canvas, table")).length,
+        };
+      });
+    });
+
+    check("every answer opens with the answer, in sentences",
+      SHAPES.every((r) => r.opensWithProse && r.leadWords >= 8),
+      JSON.stringify(SHAPES.map((r) => [r.kind, r.opensWithProse, r.leadWords])));
+    check("and the sources, the caveats and the related entries are behind one line",
+      SHAPES.every((r) => r.loose.length === 0),
+      JSON.stringify(SHAPES.filter((r) => r.loose.length)
+        .map((r) => ({ kind: r.kind, loose: r.loose }))));
+    check("which is a line that is there, holding what was taken out of the way",
+      SHAPES.every((r) => r.hasFold && r.inFold > 0),
+      JSON.stringify(SHAPES.map((r) => [r.kind, r.hasFold, r.inFold])));
+    check("and what is left above it draws something rather than repeating the words",
+      SHAPES.every((r) => r.mutePanels === 0),
+      JSON.stringify(SHAPES.map((r) => [r.kind, r.mutePanels])));
+
+    /* The same shape the agent uses, which is the point of doing any of
+       this: one application, not two that answer in different registers. */
+    const agentShape = await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.innerHTML = `<div class="prose"><p>x</p></div>`
+        + agentSources({ items: [], index: new Map() });
+      return { opensWithProse: box.firstElementChild.classList.contains("prose") };
+    });
+    check("the agent's answer is built the same way round",
+      agentShape.opensWithProse, JSON.stringify(agentShape));
+    await page.close();
   }
 
   check("no page errors", errors.length === 0, errors.slice(0, 2).join(" | "));
