@@ -169,7 +169,12 @@ async function run(page, mode, question, wait) {
      instead, with the same stream of events the real one emits, so the suite
      tests the same thing whether a key is set or not. */
   let agentWorks = true;             // flipped by the flows that test failure
+  /* How long the endpoint takes to answer. Zero for the routing flows, which
+     only care where the question went; set by the check at the end, which
+     cares what is on screen while the agent is still working. */
+  let agentDelay = 0;
   await page.route("**/api/agent", async (route) => {
+    if (agentDelay) await sleep(agentDelay);
     const events = agentWorks
       ? [{ type: "start", model: "stub" },
          { type: "tool_call", name: "search_evidence" },
@@ -274,6 +279,47 @@ async function run(page, mode, question, wait) {
   pass += noLoop ? 1 : 0;
   console.log(`  ${noLoop ? "PASS" : "FAIL"}  a handed-over run never hands back `
     + `(${chain.length} turns)`);
+
+  /* ── and something is moving on it while the agent works ─────────────
+     The instant turn takes its own animation down before it hands over,
+     and nothing put one back: a question the rules could not answer handed
+     over to a still screen and left it still for as long as the agent took
+     - tens of seconds, the longest wait in the product, at the one moment
+     the reader most needs to see that something is happening. Measured
+     mid-flight, because by the time there is an answer the animation is
+     correctly gone. */
+  total += 1;
+  agentWorks = true;
+  agentDelay = 5000;
+  await page.evaluate(forceAgentSelectable);
+  await page.evaluate(() => { document.getElementById("thread").innerHTML = ""; });
+  await page.locator('.mode[data-mode="instant"]').click().catch(() => {});
+  await sleep(200);
+  await page.fill("#ask", "Why do silicon anodes crack during cycling?");
+  await page.click("#send");
+  await sleep(2600);
+  const spin = await page.evaluate(() => {
+    const t = [...document.querySelectorAll("#thread .turn")].pop();
+    const r = t && t.querySelector(".research");
+    const steps = t && t.querySelector(".steps");
+    return {
+      handed: !!(t && t.querySelector(".handover")),
+      host: !!r,
+      orbs: r ? r.querySelectorAll(".rorb .hexspin").length : 0,
+      said: r ? r.querySelectorAll(".rstep").length : 0,
+      // Where it sits in a turn the agent started: above the steps panel.
+      above: !!(r && steps && (r.compareDocumentPosition(steps)
+        & Node.DOCUMENT_POSITION_FOLLOWING)),
+    };
+  });
+  const moving = spin.handed && spin.host && spin.orbs === 1
+    && spin.said >= 1 && spin.above;
+  pass += moving ? 1 : 0;
+  console.log(`  ${moving ? "PASS" : "FAIL"}  the handed-over turn keeps one `
+    + `turning structure above the steps`);
+  if (!moving) console.log(`        ${JSON.stringify(spin)}`);
+  agentDelay = 0;
+  await sleep(3500);               // let that run finish before shutting down
 
   console.log(`\nHandoff scorecard: ${pass}/${total}`);
   if (errors.length) console.log("console errors:\n  " + errors.slice(0, 5).join("\n  "));

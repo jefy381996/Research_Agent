@@ -177,35 +177,90 @@ const ROUTES = [
     && /rather than a list of what graphene is sold for/i.test(uses.spoken || ""),
     (uses.spoken || "").slice(0, 110));
 
-  /* ── asked about itself, in either mode ────────────────────────────── */
+  /* ── asked about itself, in either mode ──────────────────────────────
+     Instant answers from the written card, which is what a deterministic
+     engine is for. Agent mode asks the agent.
+
+     It did not, at first - it could not: the agent is told it has no
+     knowledge of its own, the right rule for graphene and the wrong one
+     for "who are you", so every such question was routed to the card
+     instead. Correct, instant, free, and word for word identical however
+     the question was put, which in a conversation reads as a tool with one
+     thing to say. It has a tool for itself now and answers in its own
+     words.
+
+     The card is still what answers where there is no agent to ask, which
+     is this suite's own usual condition, so both halves are checked: the
+     fall back against whatever is serving, the handover against a stub.
+     The stub matters - the old check here asserted that the agent was
+     never called, and passed on a server with no agent to call. */
   const about = await page.evaluate(async () => {
-    // Agent mode must answer this itself. Counted rather than mocked: what
-    // matters is that the agent is never called, whether or not it would
-    // have worked.
+    const was = { available: AGENT.available, replay: AGENT.replay,
+                  saved: AGENT.saved };
+    const realFetch = window.fetch;
+    const QS = ["who are you", "can you generate images"];
+    /* Two questions, because they arrive by different roads. "Who are you"
+       is on the list of wordings the gate knows; "can you generate images"
+       is not, and is caught by the net under the answering engine. */
+
+    /* Half one: nothing to ask. The card answers, and the agent is not
+       called at all - a question about this interface is not worth a
+       failed request and the second it costs. */
+    AGENT.available = false; AGENT.replay = false; AGENT.saved = [];
     let called = 0;
-    const real = window.fetch;
+    const seen = [];
     window.fetch = function (u, ...rest) {
       if (String(u).includes("api/agent")) called += 1;
-      return real.call(this, u, ...rest);
+      return realFetch.call(this, u, ...rest);
     };
-    const seen = [];
     try {
-      /* Two questions, because they arrive by different roads. "Who are
-         you" is on the list of wordings the gate knows; "can you generate
-         images" is not, and is caught by the net under the answering
-         engine. In agent mode the second was being sent to a model that
-         has been told to answer only out of this library, on a question
-         about the library's own interface. */
-      for (const q of ["who are you", "can you generate images"]) {
+      for (const q of QS) {
         await askAgent(q);
         const o = [...document.querySelectorAll(".out")].pop();
-        seen.push({ q, topic: (o && o.querySelector(".about") || {})
-          .getAttribute ? o.querySelector(".about").getAttribute("data-topic") : null,
-          spoken: (spokenAnswer(buildAnswer(q)) || "").slice(0, 60) });
+        const el = o && o.querySelector(".about");
+        seen.push({ q, topic: el ? el.getAttribute("data-topic") : null,
+                    spoken: (spokenAnswer(buildAnswer(q)) || "").slice(0, 60) });
       }
-    } finally { window.fetch = real; }
-    const out = [...document.querySelectorAll(".out")].pop();
-    return { called, seen, card: !!(out && out.querySelector(".about")) };
+    } finally { window.fetch = realFetch; }
+    const last = [...document.querySelectorAll(".out")].pop();
+    const card = !!(last && last.querySelector(".about"));
+
+    /* Half two: an agent to ask. Stubbed, because what is under test is
+       where the question goes, not what a model says when it gets there. */
+    const nd = (evs) => evs.map((e) => JSON.stringify(e)).join("\n") + "\n";
+    const RUN = [
+      { type: "start" },
+      { type: "tool_call", name: "describe_self" },
+      { type: "tool_result", name: "describe_self", summary: "" },
+      { type: "answer",
+        text: "It is a research workbench for graphene, and this is the half "
+            + "of it that plans its own steps.",
+        verification: { clean: true }, rounds: 1, seconds: 1 },
+    ];
+    AGENT.available = true;
+    let asked = 0;
+    window.fetch = function (u, ...rest) {
+      const url = String(u);
+      if (url.includes("api/agent") && !url.includes("status")) {
+        asked += 1;
+        return Promise.resolve(new Response(nd(RUN)));
+      }
+      return realFetch.call(this, u, ...rest);
+    };
+    const live = [];
+    try {
+      for (const q of QS) {
+        document.getElementById("thread").innerHTML = "";
+        await askAgent(q);
+        const o = [...document.querySelectorAll(".out")].pop();
+        live.push({ q, prose: !!(o && o.querySelector(".prose")),
+                    card: !!(o && o.querySelector(".about")),
+                    chips: o ? [...o.querySelectorAll(".nextq-b")]
+                      .map((b) => b.dataset.ask) : [],
+                    want: (About.next(q) || []).map((f) => f.q) });
+      }
+    } finally { window.fetch = realFetch; Object.assign(AGENT, was); }
+    return { called, seen, card, asked, live };
   });
 
   check("and in agent mode too, each of them reaches its own topic",
@@ -216,9 +271,22 @@ const ROUTES = [
     new Set(about.seen.map((s) => s.spoken)).size === 2
     && about.seen.every((s) => s.spoken.length > 40),
     JSON.stringify(about.seen.map((s) => s.spoken)));
-  check("asked about itself in agent mode, it answers rather than asking a model",
+  check("with no agent to ask, the written card answers rather than nothing",
     about.called === 0 && about.card,
-    JSON.stringify(about));
+    JSON.stringify({ called: about.called, card: about.card }));
+  check("and where there is an agent, it is asked - not the card again",
+    about.asked === 2 && about.live.length === 2
+    && about.live.every((r) => r.prose && !r.card),
+    JSON.stringify({ asked: about.asked,
+      live: about.live.map((r) => ({ q: r.q, prose: r.prose, card: r.card })) }));
+  /* What to ask after a question about this tool does not depend on which
+     engine answered it. The agent's own row is built elsewhere and offered
+     four questions about graphene, which under "can you generate images"
+     is a change of subject rather than a conversation. */
+  check("and it ends on that topic's own suggestions, not four about graphene",
+    about.live.every((r) => r.want.length > 0
+      && r.chips.join("|") === r.want.join("|")),
+    JSON.stringify(about.live.map((r) => ({ q: r.q, got: r.chips, want: r.want }))));
 
   /* ── and a different question about itself gets a different answer ───
      One card for every question about this tool is the behaviour of a

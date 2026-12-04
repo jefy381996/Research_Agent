@@ -4936,7 +4936,14 @@ function agentExtras(question) {
       + `</div>`;
   }
   lastFollowups = [];
-  if (window.Followups) {
+  /* A question about this tool ends on the same suggestions whichever
+     engine answered it. The generic row offers four questions about
+     graphene, which under "can you generate images" is a change of
+     subject rather than a conversation. */
+  if (basis.kind === "about" && window.About && About.next) {
+    lastFollowups = About.next(question, diagramPlaced ? picture : null);
+    html += followupRow(lastFollowups);
+  } else if (window.Followups) {
     lastFollowups = Followups.suggest(basis, question,
       { verify: buildAnswer, drawn: diagramPlaced });
     html += followupRow(lastFollowups);
@@ -4963,16 +4970,24 @@ function agentSources(refs) {
 async function askAgent(question, opts = {}) {
   if (READY) { try { await READY; } catch (e) { return; } }
   if (busy || !question.trim()) return;
-  /* Asked about itself, the application answers for itself, in either mode.
-     This path never goes near buildAnswer, so in agent mode "who are you"
-     went to a model that has been told to answer only out of this library -
-     and it refused, correctly, on the one question where refusing is the
-     wrong answer. It reads as the agent being broken.
+  /* Asked about itself in agent mode, the agent answers.
 
-     It passed locally only by accident: with no model key the agent errors
-     and the fall back to the library answers it. With a key it does not
-     error, so it does not fall back. */
-  if (!opts.from && buildAnswer(question).kind === "about") return ask(question);
+     It could not, at first: it is told it has no knowledge of its own,
+     which is the right rule for graphene and the wrong one for "who are
+     you", and it refused on the one kind of question where refusing is
+     useless. So every such question was sent to the written card instead -
+     correct, instant, free, and word for word identical every time, which
+     in a conversation reads as a tool with one thing to say.
+
+     It has a tool for itself now, so the question goes to the agent like
+     any other and comes back in words that fit the question that was
+     asked. The card still answers in instant mode, and still answers here
+     where there is no agent to ask - a call that cannot run would reach
+     the same card a second later, by way of an error. */
+  if (!opts.from && !agentCanTry(question)) {
+    const a = buildAnswer(question);
+    if (a.kind === "about" || a.blocked) return ask(question);
+  }
   if (!opts.from) VOICE.lastQuestion = question;
   busy = true; $("send").disabled = true;
   $("chips").hidden = true;
@@ -4995,6 +5010,18 @@ async function askAgent(question, opts = {}) {
   let turn = opts.into || null;
   if (turn) {
     turn.querySelector(".out").innerHTML = "";
+    /* Put back ahead of the steps, where it sits in a turn the agent
+       started. The instant turn takes its own animation down before it
+       hands over and nothing put one back, so a question the rules could
+       not answer - "what are the applications of graphene" is the common
+       one - handed over to a still screen and left it still for as long as
+       the agent took, which is the stretch that most needs something
+       moving on it. */
+    if (!turn.querySelector(".research")) {
+      (turn.querySelector(".trace") || turn.querySelector(".out"))
+        .insertAdjacentHTML("beforebegin",
+          `<div class="research" aria-hidden="true"></div>`);
+    }
     if (!turn.querySelector(".steps")) {
       turn.querySelector(".out").insertAdjacentHTML("beforebegin", STEPS);
     }
@@ -5043,6 +5070,7 @@ async function askAgent(question, opts = {}) {
   if (waiting) waiting.start();
   const hush = () => { if (waiting) waiting.stop(); };
   const SAYS = {
+    describe_self: "Checking what it is and is not for",
     describe_library: "Checking what the library holds",
     search_measurements: "Searching the measurements",
     compare_materials: "Ranking material systems",
