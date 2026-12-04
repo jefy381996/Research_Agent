@@ -125,9 +125,14 @@
     /* The bond length comes from the height, and the number of columns from
        the width, so the sheet fills whatever box it is given rather than
        floating in the middle of one. Two extra columns are generated and
-       allowed to run past both edges, because graphene is not a fragment
-       with a ragged border - a crop says "this continues" and a neat edge
-       says "this is the whole thing", and only one of those is true. */
+       run past both edges, because graphene is not a fragment with a ragged
+       border - a crop says "this continues" and a neat edge says "this is
+       the whole thing", and only one of those is true.
+
+       The crop is done by the box: the drawing is clipped to its viewBox in
+       the stylesheet. That was not true at first, and the overshoot painted
+       straight over the card and off the screen instead of being cut off by
+       it, which is the opposite of what these two columns are for. */
     const rows = 5;
     const bond = (H - 56) / (1.5 * (rows - 1) + 2);
     const span = Math.sqrt(3) * bond;
