@@ -1949,7 +1949,7 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 /* a measured distance, and the hairline that points at what was measured */
 .dgm-dim line{stroke:var(--ink-3);stroke-width:1}
 .dgm-lead{stroke:var(--ink-3);stroke-width:1;stroke-dasharray:2 3}
-.dgm-dimlab{font:450 11px var(--mono);fill:var(--ink-2)}
+.dgm-dimlab{font:450 11px var(--mono);fill:var(--ink-2);paint-order:stroke;stroke:var(--surf);stroke-width:3px;stroke-linejoin:round}
 
 /* the stacks: one sheet, two, a few, and the one that is not graphene */
 .dgm-layer{stroke:var(--viz);stroke-width:2.5;stroke-linecap:round}
@@ -1964,6 +1964,22 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .dgm-strut{stroke:var(--viz);stroke-width:1.5;stroke-linecap:round}
 .dgm-matrix{fill:var(--surf-2);stroke:var(--line-2);stroke-width:1}
 .dgm-head{fill:currentColor}
+
+/* The composed drawings. One label per piece, a rim where the lattice
+   stops, and a second mark for anything that is not carbon - the measured
+   data colour rather than a new one, so a drawing and a chart beside it
+   agree about what a different thing looks like. */
+.dgmhole{margin:0}
+.dgm-part-lab{font:600 12px var(--sans);fill:var(--ink-2)}
+.dgm-atom.is-other{fill:var(--viz-flag)}
+.dgm-hole{fill:var(--bg);stroke:var(--viz);stroke-width:1.5;
+  stroke-dasharray:4 3}
+.dgm-guest{fill:var(--viz-flag)}
+.dgm-stem{stroke:var(--viz-flag);stroke-width:1.5}
+.dgm-box{fill:var(--surf-2);stroke:var(--line-2);stroke-width:1}
+.dgm-arrow{stroke:var(--ink-3);stroke-width:1.5}
+.dgm-pass{font:450 11.5px var(--sans);fill:var(--good)}
+.dgm-blocked{font:450 11.5px var(--sans);fill:var(--viz-flag)}
 
 @media(max-width:640px){.dgm-cap{font-size:12px}}
 

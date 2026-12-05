@@ -18,6 +18,7 @@ import statistics
 
 import calculators
 import db
+import diagram_spec
 import properties
 import extract_evidence as EX
 import plausibility
@@ -447,6 +448,39 @@ def run_analysis(code, **_):
     return result
 
 
+def draw_diagram(parts=None, caption="", claim="", **_):
+    """Compose a diagram out of pieces whose geometry is already right.
+
+    The model never writes drawing code. It names pieces from a fixed list
+    and gives each one its parameters, and the browser draws them from the
+    lattice outward - so the worst it can do is choose the wrong correct
+    picture, which a reader can see and argue with, rather than a wrong
+    picture they cannot.
+
+    A part naming something that is not in the list fails the whole call. It
+    would be easy to skip it and draw the rest, and that is the one thing
+    that must not happen: the answer would describe two things with one of
+    them missing from the screen.
+    """
+    checked = diagram_spec.validate(parts, caption, claim)
+    if not checked["ok"]:
+        return {"drawn": False, "error": checked["error"]}
+    spec = checked["spec"]
+    return {
+        "drawn": True,
+        "parts": [part["primitive"] for part in spec["parts"]],
+        # The model is told what went on screen and nothing more; the spec
+        # itself is stripped before it sees any of this, the same way a
+        # figure from run_analysis is.
+        "note": "Drawn and shown to the reader. Do not describe it again in "
+                "detail - say what it shows in a line and move on. State no "
+                "figures from it; the constants it writes on itself are "
+                "properties of the material and carry no citation.",
+        "dropped": checked["notes"] or None,
+        "_diagrams": [spec],
+    }
+
+
 def _pdigest(row):
     return {
         "id": f"P{row['id']}", "property": row["property_label"],
@@ -560,7 +594,24 @@ REGISTRY = {
     "live_search": live_search,
     "extract_from_text": extract_from_text,
     "run_analysis": run_analysis,
+    "draw_diagram": draw_diagram,
 }
+
+
+_DRAW_DESC = (
+    "Draw a diagram, when a question asks to be shown something rather than "
+    "told it. You do not write drawing code: you name one to three pieces "
+    "from the list below and give each its parameters, and the geometry is "
+    "built from the carbon lattice outward, so a sheet really is a honeycomb "
+    "and a ribbon labelled armchair really was cut armchair.\n\n"
+    "Two pieces side by side is how a before-and-after or a this-against-that "
+    "is drawn; give each one a short `label` when you do that. `caption` is "
+    "one or two sentences under the whole drawing, in your own words.\n\n"
+    "If nothing in this list shows what was asked for, do not reach for the "
+    "nearest thing and do not call this at all. Say in a sentence that this "
+    "is not something it can draw, say what it can, and answer the question "
+    "in words. A plausible wrong picture is worse here than no picture.\n\n"
+    "WHAT CAN BE DRAWN\n" + diagram_spec.catalogue_text())
 
 
 def _p(**props):
@@ -665,6 +716,16 @@ SCHEMAS = [
      "want to see, and call save_plot('name.png') to produce a chart. No network.",
      {"type": "object", "properties": {"code": {"type": "string"}},
       "required": ["code"]}),
+    ("draw_diagram", _DRAW_DESC,
+     {"type": "object", "properties": {
+         "parts": {"type": "array", "items": {"type": "object", "properties": {
+             "primitive": {"type": "string",
+                           "enum": list(diagram_spec.CATALOGUE)},
+             "params": {"type": "object"},
+             "label": {"type": "string"}},
+             "required": ["primitive"]}},
+         "caption": {"type": "string"},
+      }, "required": ["parts"]}),
 ]
 
 

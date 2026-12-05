@@ -53,7 +53,7 @@ jobs:
           - group: answers
             # Is the right answer produced, from the right evidence, and is
             # the question handed on when the library comes up short.
-            suites: scorecard_ui routing chat followups ranges spread diagrams handoff_ui mydata_ui agent_stage
+            suites: scorecard_ui routing chat followups ranges spread diagrams primitives handoff_ui mydata_ui agent_stage
           - group: presentation
             # Is it legible, aligned, animated and speakable.
             suites: mobile_ui hexspinner membrane transitions voice_ui voice_live voice_hosted voice_mic waiting_sound

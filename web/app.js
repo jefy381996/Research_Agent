@@ -5028,7 +5028,7 @@ function agentRefs(text) {
  *
  * Every suggestion is checked the same way it is everywhere else, and the
  * drawing appears only where one has been written for the subject. */
-function agentExtras(question) {
+function agentExtras(question, drewItsOwn) {
   if (!window.Followups && !window.Diagrams) return "";
   let basis = { kind: "agent", question };
   try {
@@ -5038,7 +5038,10 @@ function agentExtras(question) {
 
   let html = "";
   diagramPlaced = false;
-  const picture = window.Diagrams && Diagrams.pick(question);
+  const picture = !drewItsOwn && window.Diagrams && Diagrams.pick(question);
+  // Something is on screen either way, which is what the suggestions below
+  // read to decide whether to offer "show me what that looks like".
+  if (drewItsOwn) diagramPlaced = true;
   if (picture) {
     html += `<div class="card"><h3>What that looks like</h3>`
       + diagramHole(picture, basis.byForm && basis.byForm.length >= 2
@@ -5195,6 +5198,7 @@ async function askAgent(question, opts = {}) {
     live_search: "Fetching new work from OpenAlex",
     extract_from_text: "Reading the text you gave it",
     run_analysis: "Running its own analysis",
+    draw_diagram: "Drawing what that looks like",
   };
   const out = turn.querySelector(".out");
   const figures = [];
@@ -5293,7 +5297,11 @@ async function askAgent(question, opts = {}) {
              loud ends with one of these and the list is built here. Said
              first, it read out whatever had been suggested after the
              previous question. */
-          const extras = agentExtras(question);
+          /* The agent composed a drawing of its own, so the stored one is
+             not offered as well: two pictures of the same thing under one
+             answer reads as padding, and the second one is the one nobody
+             asked for. */
+          const extras = agentExtras(question, (ev.diagrams || []).length > 0);
           voiceAfterAnswer(spokenAgentAnswer(ev.text));
           if (stage) { stage.classList.add("settled");
             setTimeout(() => stage.remove(), 700); }
@@ -5310,6 +5318,13 @@ async function askAgent(question, opts = {}) {
             + (ev.figures || []).map((f) =>
                 `<div class="figwrap"><img alt="Chart produced by the analysis"
                   src="data:image/png;base64,${f.png_base64}"></div>`).join("")
+            /* A hole per diagram, filled below once the markup is in the
+               document: the drawings size themselves to the width they are
+               given, and a host that is not on the page yet has no width.
+               The same reason every chart in this application is a slot
+               rather than a string. */
+            + (ev.diagrams || []).map((_, i) =>
+                `<div class="dgmhole" data-dgm="${i}"></div>`).join("")
             + agentSources(refs)
             // Before the footer, not after it: the drawing and the questions
             // are part of the answer, and "3 steps, 4s" ends it.
@@ -5330,6 +5345,16 @@ async function askAgent(question, opts = {}) {
           turn.querySelector(".sdot").classList.remove("live");
           turn.querySelector(".steps").open = false;
           drawSpreads(out);
+          /* Drawn from the spec the agent composed, by the same code the
+             rules side uses. Nothing here is generated at the time of
+             asking: the agent named pieces and gave them parameters, and a
+             piece it named that does not exist drew nothing on purpose. */
+          for (const hole of out.querySelectorAll("[data-dgm]")) {
+            const spec = (ev.diagrams || [])[Number(hole.dataset.dgm)];
+            const drew = spec && window.Primitives
+              && Primitives.compose(hole, spec);
+            if (!drew) hole.remove();
+          }
           animateBlocks(out);
           out.querySelector("[data-save]")?.addEventListener("click", (e) => {
             saveNote(question, out.innerText.slice(0, 900), refs.items.length);
