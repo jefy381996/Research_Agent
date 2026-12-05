@@ -44,6 +44,9 @@ CATALOGUE: dict[str, dict[str, Any]] = {
             "label": {"bool": True, "default": True,
                       "note": "write the bond length and repeat on the "
                               "drawing"},
+            "cell": {"bool": True, "default": False,
+                     "note": "mark the unit cell, the two lattice vectors "
+                             "and the A and B atoms of the basis"},
         },
     },
     "ribbon": {
@@ -112,6 +115,68 @@ CATALOGUE: dict[str, dict[str, Any]] = {
                       "max": 5,
                       "note": "e.g. [{\"name\": \"methane\", "
                               "\"note\": \"carbon source\"}]"},
+        },
+    },
+    "bands": {
+        "shows": "The electronic bands, worked out from the tight-binding "
+                 "model rather than sketched. Three views: the dispersion "
+                 "along the usual path through the Brillouin zone, the "
+                 "Dirac cone on its own, or the density of states. The "
+                 "drawing for why graphene has no band gap, why it conducts "
+                 "the way it does, and what doping moves.",
+        "params": {
+            "view": {"enum": ["path", "cone", "dos"], "default": "path",
+                     "note": "path is the full dispersion through Gamma, M "
+                             "and K; cone is the zoom in at K; dos is the "
+                             "density of states"},
+            "doping": {"enum": ["none", "electron", "hole"], "default": "none",
+                       "note": "where the Fermi level sits; shown on the "
+                               "cone view"},
+        },
+    },
+    "zone": {
+        "shows": "The Brillouin zone: reciprocal space, with Gamma, M, K and "
+                 "K' marked and optionally the path between them. Pairs with "
+                 "the bands view of the same name, and shows that the zone "
+                 "is turned thirty degrees from the hexagons in real space.",
+        "params": {
+            "path": {"bool": True, "default": True,
+                     "note": "draw the Gamma-M-K-Gamma path"},
+        },
+    },
+    "moire": {
+        "shows": "Two sheets twisted against each other, with the moire "
+                 "period worked out from the angle. The drawing for twisted "
+                 "bilayer graphene and the magic angle.",
+        "params": {
+            "twist_deg": {"range": [0.5, 30.0], "default": 5.0,
+                          "note": "the twist in degrees; 1.1 is the magic "
+                                  "angle, and at small angles the drawing "
+                                  "says the pattern is wider than the view "
+                                  "rather than showing a different angle"},
+        },
+    },
+    "raman": {
+        "shows": "A Raman spectrum with the D, G and 2D peaks where they "
+                 "really sit. How a layer count and a defect density are "
+                 "actually read off a sample, so the drawing for "
+                 "characterisation questions.",
+        "params": {
+            "sample": {"enum": ["monolayer", "bilayer", "graphite",
+                                "defective"],
+                       "default": "monolayer",
+                       "note": "which signature to draw; each one carries "
+                               "the ratios that identify it"},
+        },
+    },
+    "transfer": {
+        "shows": "Resistance against gate voltage: the peak at charge "
+                 "neutrality with carriers of opposite sign either side. The "
+                 "drawing for field-effect and device questions. Shape only "
+                 "- it carries no scale, because the scale is the device.",
+        "params": {
+            "doping": {"enum": ["none", "p", "n"], "default": "none",
+                       "note": "shifts where the neutrality point sits"},
         },
     },
 }

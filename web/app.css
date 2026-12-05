@@ -1981,6 +1981,29 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .dgm-pass{font:450 11.5px var(--sans);fill:var(--good)}
 .dgm-blocked{font:450 11.5px var(--sans);fill:var(--viz-flag)}
 
+/* Reciprocal space and the measured curves. One ink for a drawn quantity,
+   the same blue the atoms are, because a second accent on a chart is a
+   second meaning the reader has to look up. */
+.dgm-axis,.dgm-axis line{stroke:var(--line-2);stroke-width:1;fill:none}
+.dgm-ticklab{font:450 11px var(--mono);fill:var(--ink-3)}
+.dgm-curve{fill:none;stroke:var(--viz);stroke-width:2;stroke-linejoin:round;
+  stroke-linecap:round}
+.dgm-curve.is-lower{stroke:color-mix(in srgb,var(--viz) 62%,var(--surf))}
+.dgm-guide{stroke:var(--line-2);stroke-width:1;stroke-dasharray:3 4;fill:none}
+.dgm-cone{fill:none;stroke:var(--viz);stroke-width:1.6}
+.dgm-fermi{fill:var(--viz-soft);stroke:var(--viz);stroke-width:1.4}
+.dgm-zone{fill:var(--viz-soft);stroke:var(--viz);stroke-width:1.8}
+.dgm-kpt{fill:var(--ink-3)}
+.dgm-kpath{fill:none;stroke:var(--viz-flag);stroke-width:1.8;
+  stroke-linejoin:round}
+.dgm-frame{fill:none;stroke:var(--line-2);stroke-width:1}
+.dgm-moire.b .dgm-bond{stroke:color-mix(in srgb,var(--viz-flag) 58%,var(--surf))}
+.dgm-vec{stroke:var(--viz-flag);stroke-width:1.6}
+.dgm-cellfill{fill:var(--viz-soft);stroke:none}
+.dgm-faint{opacity:.3}
+.dgm-overlat{paint-order:stroke;stroke:var(--surf);stroke-width:3.5px;
+  stroke-linejoin:round}
+
 @media(max-width:640px){.dgm-cap{font-size:12px}}
 
 /* ---- what the literature reports, drawn --------------------------------

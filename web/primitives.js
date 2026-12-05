@@ -199,7 +199,8 @@
       const defect = pick(p.defect, ["none", "vacancy", "substitution"], "none");
       const dopant = String(p.dopant || "N").slice(0, 2);
       const labelled = p.label !== false;
-      const rows = 5;
+      const cellOn = !!p.cell;
+      const rows = cellOn ? 4 : 5;
       const b = (box.h - (labelled ? 46 : 14)) / (1.5 * (rows - 1) + 2);
       const cells = Math.ceil(box.w / (Math.sqrt(3) * b)) + 2;
       const top = -b, bottom = 1.5 * b * (rows - 1) + b;
@@ -226,7 +227,7 @@
       }
       const bonds = bondsOf(shown, b);
       const r = Math.max(2.4, b * 0.16);
-      paint(g, shown, bonds, r);
+      paint(cellOn ? el("g", { class: "dgm-faint" }, g) : g, shown, bonds, r);
 
       if (defect === "vacancy" && hit >= 0) {
         el("circle", { cx: atoms[hit].x, cy: atoms[hit].y, r: r * 2.2,
@@ -237,6 +238,67 @@
       if (defect === "substitution" && hit >= 0) {
         text(g, { x: atoms[hit].x, y: atoms[hit].y - r * 3.0,
                   "text-anchor": "middle", class: "dgm-sub" }, dopant);
+      }
+
+      /* The unit cell: the two lattice vectors and the two-atom basis they
+         repeat. It is drawn from the same a1 and a2 the atoms were built
+         from, so the rhombus lands on real lattice sites rather than on a
+         pair of atoms that looked about right - and it shows the thing a
+         honeycomb picture hides, which is that the repeating unit holds two
+         atoms and not one. */
+      if (cellOn) {
+        const a1 = { x: Math.sqrt(3) * b, y: 0 };
+        const a2 = { x: (Math.sqrt(3) * b) / 2, y: 1.5 * b };
+        let origin = null, od = Infinity;
+        for (const a of shown) {
+          if (a.sub !== "A") continue;
+          const want = { x: a.x + (a1.x + a2.x) / 2, y: a.y + a2.y / 2 };
+          const d = Math.hypot(want.x - cx, want.y - cy);
+          if (d < od) { od = d; origin = a; }
+        }
+        if (origin) {
+          const O = { x: origin.x, y: origin.y };
+          const corner = (u, v) => ({ x: O.x + u * a1.x + v * a2.x,
+                                      y: O.y + u * a1.y + v * a2.y });
+          el("polygon", { points: [corner(0, 0), corner(1, 0), corner(1, 1),
+                                   corner(0, 1)]
+                            .map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`)
+                            .join(" "), class: "dgm-cellfill" }, g);
+          const head = arrowId(g);
+          for (const [vec, name, dx, dy] of [[a1, "a\u2081", 0, -8],
+                                             [a2, "a\u2082", -14, 6]]) {
+            el("line", { x1: O.x, y1: O.y, x2: O.x + vec.x, y2: O.y + vec.y,
+                         class: "dgm-vec", "marker-end": `url(#${head})` }, g);
+            text(g, { x: O.x + vec.x * 0.55 + dx, y: O.y + vec.y * 0.55 + dy,
+                      "text-anchor": "middle",
+                      class: "dgm-fig dgm-overlat" }, name);
+          }
+          /* The basis, named. A and B are not interchangeable: every claim
+             about sublattice symmetry starts here. */
+          /* The B inside this cell belongs to the lattice point one a1
+             along. Which B it is, is bookkeeping; that one is inside at all
+             is not, and the first version of this drew a rhombus with only
+             an A in it - a unit cell saying the opposite of what the
+             drawing exists to say. */
+          for (const [q, name] of [[O, "A"],
+                                   [{ x: O.x + a1.x, y: O.y + b }, "B"]]) {
+            const near = shown.find((a) =>
+              Math.hypot(a.x - q.x, a.y - q.y) < b * 0.1);
+            if (!near) continue;
+            const B = name === "B";
+            el("circle", { cx: near.x, cy: near.y, r: r * 1.6,
+                           class: B ? "dgm-atom is-other" : "dgm-atom" }, g);
+            // A to the left of its atom, B to the right of its own, so
+            // neither sits on the vector running between them.
+            text(g, { x: near.x + (B ? r * 2.8 : -r * 2.8), y: near.y + 4,
+                      "text-anchor": B ? "start" : "end",
+                      class: "dgm-lab dgm-overlat" }, name);
+          }
+          if (labelled) {
+            dimH(g, O.x, O.x + a1.x, box.y + box.h - 18,
+                 `|a\u2081| = ${FACTS.lattice} nm`, true);
+          }
+        }
       }
 
       if (labelled) {
@@ -266,7 +328,9 @@
             a0 = x;
           }
         }
-        if (a0 !== null) {
+        // The lattice vector already carries the repeat where it is drawn,
+        // and two figures for one distance is a reader checking them.
+        if (a0 !== null && !cellOn) {
           dimH(g, a0, a0 + span, box.y + box.h - 18, `${FACTS.lattice} nm`, true);
         }
       }
@@ -626,6 +690,479 @@
     el("path", { d: "M0 0 L8 4 L0 8 z", class: "dgm-head" }, m);
     return id;
   }
+
+  /* ------------------------------------------------------------------ *
+   * Reciprocal space, and the things measured rather than seen.         *
+   *                                                                     *
+   * Everything above is a picture of where the atoms are. What follows  *
+   * is a picture of what they do, and it is drawn to the same standard: *
+   * the bands come out of the tight-binding formula, the density of     *
+   * states out of counting them, the Brillouin zone out of the lattice  *
+   * vectors, the moire out of two lattices really superimposed. Nothing *
+   * here is a curve drawn to look about right.                          *
+   * ------------------------------------------------------------------ */
+
+  /* The nearest-neighbour tight-binding energy, in units of the hopping t.
+     Castro Neto et al., Rev. Mod. Phys. 81, 109 (2009), with `a` the
+     carbon-carbon distance. The whole of graphene's electronic reputation
+     is in this one line: at K the square root closes on zero, so the bands
+     meet at a point instead of across a gap. */
+  function tb(kx, ky, a) {
+    const f = 2 * Math.cos(Math.sqrt(3) * ky * a)
+            + 4 * Math.cos((Math.sqrt(3) / 2) * ky * a) * Math.cos(1.5 * kx * a);
+    return Math.sqrt(Math.max(0, 3 + f));
+  }
+  const T_EV = 2.8;                       // eV, the hopping everyone quotes
+  const V_F = "10⁶ m/s";             // the slope of the cone
+
+  /* An inset to plot into, with room for the labels around it. */
+  function panel(box, m) {
+    return { x: box.x + m.l, y: box.y + m.t,
+             w: Math.max(40, box.w - m.l - m.r),
+             h: Math.max(40, box.h - m.t - m.b) };
+  }
+  function axes(g, pl, opts) {
+    const o = opts || {};
+    const d = el("g", { class: "dgm-axis" }, g);
+    if (o.y !== false) el("line", { x1: pl.x, y1: pl.y, x2: pl.x, y2: pl.y + pl.h }, d);
+    if (o.x !== false) el("line", { x1: pl.x, y1: pl.y + pl.h, x2: pl.x + pl.w, y2: pl.y + pl.h }, d);
+    return d;
+  }
+  function poly(g, pts, cls, close) {
+    return el(close ? "polygon" : "polyline", {
+      points: pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" "),
+      class: cls }, g);
+  }
+
+  P.bands = {
+    says: "The electronic bands of graphene, from the tight-binding model: "
+        + "they meet at a point, so there is no gap to open.",
+    height: (w, p) => (String(p && p.view) === "cone" ? 250 : 232),
+    draw: (g, box, p) => {
+      const view = pick(p.view, ["path", "cone", "dos"], "path");
+      const doping = pick(p.doping, ["none", "electron", "hole"], "none");
+      const a = 1;                       // bond length; the units cancel
+      const shift = doping === "electron" ? 0.42 : doping === "hole" ? -0.42 : 0;
+
+      /* ---- the cone, which is the picture people mean ---- */
+      if (view === "cone") {
+        const cx = box.x + box.w / 2, cy = box.y + box.h / 2 - 4;
+        const rx = Math.min(box.w * 0.26, 118), ry = rx * 0.3;
+        const hh = Math.min(box.h * 0.3, 84);
+        for (const s of [-1, 1]) {        // -1 above the page, +1 below
+          const my = cy + s * hh;
+          el("ellipse", { cx, cy: my, rx, ry, class: "dgm-cone" }, g);
+          el("line", { x1: cx - rx, y1: my, x2: cx, y2: cy, class: "dgm-cone" }, g);
+          el("line", { x1: cx + rx, y1: my, x2: cx, y2: cy, class: "dgm-cone" }, g);
+        }
+        /* The Fermi level: a plane through the cone, which is the whole of
+           what doping does. At neutrality it passes through the point, and
+           the material has carriers of neither kind and no gap either. */
+        const fy = cy - (shift / 0.42) * (hh * 0.55);
+        const frx = Math.max(2, rx * Math.abs(fy - cy) / hh);
+        el("line", { x1: box.x + 10, y1: fy, x2: box.x + box.w - 92, y2: fy,
+                     class: "dgm-guide" }, g);
+        if (frx > 3) {
+          el("ellipse", { cx, cy: fy, rx: frx, ry: frx * 0.3,
+                          class: "dgm-fermi" }, g);
+        }
+        text(g, { x: box.x + box.w - 88, y: fy + 4, class: "dgm-dimlab" },
+             doping === "none" ? "E_F" : `E_F (${doping}s)`);
+        el("circle", { cx, cy, r: 3.2, class: "dgm-atom" }, g);
+        el("line", { x1: cx + 5, y1: cy, x2: cx + 34, y2: cy + 26,
+                     class: "dgm-lead" }, g);
+        text(g, { x: cx + 38, y: cy + 30, class: "dgm-sub" }, "Dirac point");
+        text(g, { x: box.x + 10, y: box.y + 16, class: "dgm-sub" },
+             `E = ħ v_F |k|,  v_F ≈ ${V_F}`);
+        if (!p._labelled) {
+          text(g, { x: box.x + box.w / 2, y: box.y + box.h - 6,
+                    "text-anchor": "middle", class: "dgm-lab" },
+               doping === "none" ? "at charge neutrality"
+                                 : `${doping}-doped`);
+        }
+        return { view, doping };
+      }
+
+      /* ---- the density of states, counted rather than sketched ---- */
+      if (view === "dos") {
+        const pl = panel(box, { l: 46, r: 16, t: 14, b: 34 });
+        const N = 300, bins = 80, raw = new Array(bins).fill(0);
+        /* Over one reciprocal cell, which covers the Brillouin zone exactly
+           once. The van Hove peaks at +-t are not drawn in: they appear
+           because that is where the counting piles up. */
+        const b1 = { x: (2 * Math.PI) / 3, y: (2 * Math.PI) / 3 * Math.sqrt(3) };
+        const b2 = { x: (2 * Math.PI) / 3, y: -(2 * Math.PI) / 3 * Math.sqrt(3) };
+        for (let i = 0; i < N; i++) {
+          for (let j = 0; j < N; j++) {
+            const u = (i + 0.5) / N, v = (j + 0.5) / N;
+            const e = tb(u * b1.x + v * b2.x, u * b1.y + v * b2.y, a);
+            const k = Math.min(bins - 1, Math.floor((e / 3) * bins));
+            raw[k] += 1;
+          }
+        }
+        /* Counting is noisy and the noise looks like structure, which on a
+           density of states is the one thing a reader must not be shown.
+           Smoothed three bins wide, far finer than the features: the van
+           Hove peak is still a peak and the linear part is still linear. */
+        const hist = raw.map((_, k) =>
+          (raw[Math.max(0, k - 1)] + raw[k] + raw[Math.min(bins - 1, k + 1)]) / 3);
+        const top = Math.max(...hist);
+        const ex = (e) => pl.y + pl.h / 2 - (e / 3) * (pl.h / 2);
+        const dx = (v) => pl.x + (v / top) * pl.w * 0.92;
+        const curve = [];
+        for (let s = -1; s <= 1; s += 2) {
+          for (let k = bins - 1; k >= 0; k--) {
+            const e = ((k + 0.5) / bins) * 3 * s;
+            curve.push({ x: dx(hist[k]), y: ex(e) });
+          }
+          if (s < 0) curve.reverse();
+        }
+        curve.sort((A, B) => A.y - B.y);
+        poly(g, curve, "dgm-curve", false);
+        axes(g, pl, { x: false });
+        for (const [e, lab] of [[3, "3t"], [1, "t"], [0, "0"], [-1, "−t"],
+                                [-3, "−3t"]]) {
+          const y = ex(e);
+          el("line", { x1: pl.x - 4, y1: y, x2: pl.x, y2: y, class: "dgm-axis" }, g);
+          text(g, { x: pl.x - 7, y: y + 4, "text-anchor": "end",
+                    class: "dgm-ticklab" }, lab);
+        }
+        el("line", { x1: pl.x, y1: ex(0), x2: pl.x + pl.w, y2: ex(0),
+                     class: "dgm-guide" }, g);
+        text(g, { x: pl.x + pl.w, y: ex(0) - 6, "text-anchor": "end",
+                  class: "dgm-sub" }, "zero at the Dirac point");
+        text(g, { x: pl.x + pl.w, y: ex(1) - 6, "text-anchor": "end",
+                  class: "dgm-sub" }, "van Hove");
+        text(g, { x: box.x + box.w / 2, y: box.y + box.h - 16,
+                  "text-anchor": "middle", class: "dgm-ticklab" },
+             "density of states");
+        text(g, { x: box.x + box.w / 2, y: box.y + box.h - 2,
+                  "text-anchor": "middle", class: "dgm-sub" },
+             `energy in units of t ≈ ${T_EV} eV`);
+        return { view, bins };
+      }
+
+      /* ---- the full dispersion along the usual path ---- */
+      const pl = panel(box, { l: 42, r: 14, t: 16, b: 40 });
+      const G = { x: 0, y: 0 };
+      const M = { x: (2 * Math.PI) / (3 * a), y: 0 };
+      const K = { x: (2 * Math.PI) / (3 * a), y: (2 * Math.PI) / (3 * Math.sqrt(3) * a) };
+      const legs = [[G, M], [M, K], [K, G]];
+      const lens = legs.map(([u, v]) => Math.hypot(v.x - u.x, v.y - u.y));
+      const total = lens.reduce((s, n) => s + n, 0);
+      const ey = (e) => pl.y + pl.h / 2 - (e / 3) * (pl.h / 2 - 6);
+      const up = [], dn = [];
+      let done = 0;
+      legs.forEach(([u, v], li) => {
+        const steps = 90;
+        for (let i = 0; i <= steps; i++) {
+          const f = i / steps;
+          const e = tb(u.x + (v.x - u.x) * f, u.y + (v.y - u.y) * f, a);
+          const x = pl.x + ((done + lens[li] * f) / total) * pl.w;
+          up.push({ x, y: ey(e) });
+          dn.push({ x, y: ey(-e) });
+        }
+        done += lens[li];
+      });
+      poly(g, up, "dgm-curve", false);
+      poly(g, dn, "dgm-curve is-lower", false);
+      axes(g, pl, { x: false });
+      for (const [e, lab] of [[3, "3t"], [0, "0"], [-3, "−3t"]]) {
+        const y = ey(e);
+        el("line", { x1: pl.x - 4, y1: y, x2: pl.x, y2: y, class: "dgm-axis" }, g);
+        text(g, { x: pl.x - 7, y: y + 4, "text-anchor": "end",
+                  class: "dgm-ticklab" }, lab);
+      }
+      el("line", { x1: pl.x, y1: ey(0), x2: pl.x + pl.w, y2: ey(0),
+                   class: "dgm-guide" }, g);
+      let at = 0;
+      [["Γ", 0], ["M", lens[0]], ["K", lens[0] + lens[1]], ["Γ", total]]
+        .forEach(([lab, d]) => {
+          const x = pl.x + (d / total) * pl.w;
+          el("line", { x1: x, y1: pl.y, x2: x, y2: pl.y + pl.h,
+                       class: "dgm-guide" }, g);
+          text(g, { x, y: pl.y + pl.h + 15, "text-anchor": "middle",
+                    class: "dgm-ticklab" }, lab);
+          at += 1;
+        });
+      text(g, { x: pl.x + pl.w, y: ey(0) - 7, "text-anchor": "end",
+                class: "dgm-sub" }, "bands meet at K — no gap");
+      text(g, { x: box.x + box.w / 2, y: box.y + box.h - 4,
+                "text-anchor": "middle", class: "dgm-sub" },
+           `nearest-neighbour tight binding, t ≈ ${T_EV} eV`);
+      return { view, points: up.length };
+    },
+  };
+
+  /* The Brillouin zone, built the way a Brillouin zone is defined: the
+     region of reciprocal space closer to one lattice point than to any
+     other. Drawn by clipping, not by placing a hexagon where one looks
+     right - and the thing that makes it worth drawing is that it comes out
+     turned thirty degrees from the hexagons in real space. */
+  P.zone = {
+    says: "The Brillouin zone of graphene, with the corners where the bands "
+        + "meet.",
+    height: () => 248,
+    draw: (g, box, p) => {
+      const path = p.path !== false;
+      const b = 1;
+      const a1 = { x: Math.sqrt(3) * b, y: 0 };
+      const a2 = { x: (Math.sqrt(3) * b) / 2, y: 1.5 * b };
+      /* b_i from a_i by inverting the lattice matrix, so the two are the
+         same lattice seen two ways rather than two drawings that have to be
+         kept in step by hand. */
+      const det = a1.x * a2.y - a1.y * a2.x;
+      const TP = 2 * Math.PI;
+      const b1 = { x: (TP * a2.y) / det, y: (-TP * a2.x) / det };
+      const b2 = { x: (-TP * a1.y) / det, y: (TP * a1.x) / det };
+
+      const Gs = [];
+      for (let m = -2; m <= 2; m++) {
+        for (let n = -2; n <= 2; n++) {
+          if (!m && !n) continue;
+          Gs.push({ x: m * b1.x + n * b2.x, y: m * b1.y + n * b2.y });
+        }
+      }
+      const R = Math.max(...Gs.map((v) => Math.hypot(v.x, v.y)));
+      let cell = [{ x: -R, y: -R }, { x: R, y: -R }, { x: R, y: R }, { x: -R, y: R }];
+      for (const v of Gs) {              // keep what is nearer to the origin
+        const len = Math.hypot(v.x, v.y);
+        const nx = v.x / len, ny = v.y / len, half = len / 2;
+        const inside = (q) => q.x * nx + q.y * ny <= half + 1e-9;
+        const cut = (A, B) => {
+          const dA = A.x * nx + A.y * ny - half, dB = B.x * nx + B.y * ny - half;
+          const t = dA / (dA - dB);
+          return { x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t };
+        };
+        const out = [];
+        for (let i = 0; i < cell.length; i++) {
+          const A = cell[i], B = cell[(i + 1) % cell.length];
+          if (inside(A)) { out.push(A); if (!inside(B)) out.push(cut(A, B)); }
+          else if (inside(B)) out.push(cut(A, B));
+        }
+        cell = out;
+      }
+      /* Duplicate corners from successive clips, dropped so the hexagon has
+         six vertices and the K points can be counted off them. */
+      const uniq = [];
+      for (const q of cell) {
+        if (!uniq.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 1e-6)) uniq.push(q);
+      }
+      uniq.sort((A, B) => Math.atan2(A.y, A.x) - Math.atan2(B.y, B.x));
+
+      const span = Math.max(...uniq.map((q) => Math.hypot(q.x, q.y)));
+      const s = Math.min((box.w - 150) / (2 * span), (box.h - 74) / (2 * span));
+      const cx = box.x + box.w / 2 - 28, cy = box.y + 22 + (box.h - 74) / 2;
+      const to = (q) => ({ x: cx + q.x * s, y: cy + q.y * s });
+
+      poly(g, uniq.map(to), "dgm-zone", true);
+
+      const corners = uniq.map(to);
+      corners.forEach((q, i) => {
+        el("circle", { cx: q.x, cy: q.y, r: 3.4, class: "dgm-atom" }, g);
+        const out = Math.hypot(q.x - cx, q.y - cy) || 1;
+        text(g, { x: q.x + ((q.x - cx) / out) * 15,
+                  y: q.y + ((q.y - cy) / out) * 15 + 4,
+                  "text-anchor": "middle", class: "dgm-fig" },
+             i % 2 ? "K′" : "K");
+      });
+      const mid = { x: (corners[0].x + corners[1].x) / 2,
+                    y: (corners[0].y + corners[1].y) / 2 };
+      el("circle", { cx: mid.x, cy: mid.y, r: 2.8, class: "dgm-kpt" }, g);
+      const mo = Math.hypot(mid.x - cx, mid.y - cy) || 1;
+      text(g, { x: mid.x + ((mid.x - cx) / mo) * 13,
+                y: mid.y + ((mid.y - cy) / mo) * 13 + 4,
+                "text-anchor": "middle", class: "dgm-sub" }, "M");
+      el("circle", { cx, cy, r: 3, class: "dgm-atom" }, g);
+      text(g, { x: cx - 13, y: cy + 4, "text-anchor": "end",
+                class: "dgm-fig" }, "Γ");
+
+      if (path) {
+        poly(g, [{ x: cx, y: cy }, mid, corners[1], { x: cx, y: cy }],
+             "dgm-kpath", false);
+      }
+      text(g, { x: box.x + box.w - 6, y: box.y + box.h - 20,
+                "text-anchor": "end", class: "dgm-sub" },
+           "turned 30° from the");
+      text(g, { x: box.x + box.w - 6, y: box.y + box.h - 6,
+                "text-anchor": "end", class: "dgm-sub" },
+           "hexagons in real space");
+      if (!p._labelled) {
+        text(g, { x: box.x + 6, y: box.y + 14, class: "dgm-lab" },
+             "reciprocal space");
+      }
+      return { corners: uniq.length, path };
+    },
+  };
+
+  /* Two sheets, one turned. The pattern is not drawn: it is what two real
+     lattices do when they are laid over each other, which is the only
+     honest way to show a moire at all. */
+  P.moire = {
+    says: "Two sheets twisted against each other. The large pattern is the "
+        + "beat between the two lattices, not a third lattice.",
+    height: () => 250,
+    draw: (g, box, p) => {
+      const deg = num(p.twist_deg, 0.5, 30, 5);
+      const rad = (deg * Math.PI) / 180;
+      const lam = FACTS.lattice / (2 * Math.sin(rad / 2));   // nm, exactly
+      const plot = { x: box.x, y: box.y + 6, w: box.w, h: box.h - 54 };
+
+      /* Aim to show about one and a half beats, but never more lattice than
+         can be drawn: at a degree or so the beat is thirteen nanometres and
+         would be fifty thousand atoms. Where it does not fit, the drawing
+         says so instead of quietly showing a different angle. */
+      const MAX_CELLS = 26;
+      const wantNm = Math.min(1.6 * lam, MAX_CELLS * FACTS.lattice);
+      const fits = 1.1 * lam <= MAX_CELLS * FACTS.lattice;
+      const pxPerNm = plot.w / wantNm;
+      const bpx = FACTS.bond * pxPerNm;
+      const cells = Math.ceil(plot.w / (Math.sqrt(3) * bpx)) + 3;
+      const half = Math.hypot(plot.w, plot.h) / 2;
+
+      const cx = plot.x + plot.w / 2, cy = plot.y + plot.h / 2;
+      const clip = `moire${Math.random().toString(36).slice(2, 8)}`;
+      const cp = el("clipPath", { id: clip }, g);
+      el("rect", { x: plot.x, y: plot.y, width: plot.w, height: plot.h }, cp);
+      const inner = el("g", { "clip-path": `url(#${clip})` }, g);
+
+      for (const [turn, cls] of [[0, "dgm-moire a"], [rad, "dgm-moire b"]]) {
+        const raw = sheetAtoms(bpx, cells,
+          (q) => Math.abs(q.x) <= half && Math.abs(q.y) <= half);
+        const bonds = bondsOf(raw, bpx);
+        const co = Math.cos(turn), si = Math.sin(turn);
+        const pts = raw.map((q) => ({ x: cx + q.x * co - q.y * si,
+                                      y: cy + q.x * si + q.y * co }));
+        const layer = el("g", { class: cls }, inner);
+        for (const bd of bonds) {
+          el("line", { x1: pts[bd.i].x, y1: pts[bd.i].y,
+                       x2: pts[bd.j].x, y2: pts[bd.j].y,
+                       class: "dgm-bond" }, layer);
+        }
+      }
+      el("rect", { x: plot.x, y: plot.y, width: plot.w, height: plot.h,
+                   class: "dgm-frame" }, g);
+
+      const magic = deg >= 1.0 && deg <= 1.2;
+      text(g, { x: box.x + 4, y: box.y + box.h - 24, class: "dgm-lab" },
+           `twisted ${deg}°${magic ? " — the magic angle" : ""}`);
+      text(g, { x: box.x + 4, y: box.y + box.h - 8, class: "dgm-sub" },
+           fits ? `the pattern repeats every ${lam.toFixed(lam < 10 ? 2 : 1)} nm`
+                : `repeats every ${lam.toFixed(1)} nm — wider than this view`);
+      if (fits) {
+        const x1 = cx - (lam * pxPerNm) / 2, x2 = cx + (lam * pxPerNm) / 2;
+        dimH(g, x1, x2, plot.y + plot.h - 6,
+             `${lam.toFixed(lam < 10 ? 2 : 1)} nm`);
+      }
+      return { deg, lam, fits };
+    },
+  };
+
+  /* The Raman spectrum, which is how a sheet is actually told apart from a
+     stack or from a mess. The peak positions are the material's; the
+     heights carry the standard diagnostics and nothing finer, and the
+     drawing says so rather than implying an intensity axis it does not
+     have. */
+  const RAMAN = {
+    monolayer: { peaks: [["G", 1582, 16, 0.34], ["2D", 2690, 28, 1.0]],
+                 reads: "sharp 2D, taller than G, no D — one clean layer" },
+    bilayer: { peaks: [["G", 1582, 17, 0.62], ["2D", 2700, 58, 0.66]],
+               reads: "2D broadened and about as tall as G — two layers" },
+    graphite: { peaks: [["G", 1582, 18, 1.0], ["2D", 2722, 72, 0.44]],
+                reads: "2D shorter than G — bulk graphite" },
+    defective: { peaks: [["D", 1350, 36, 0.54], ["G", 1582, 21, 0.72],
+                         ["2D", 2690, 46, 0.5]],
+                 reads: "a D peak at all means broken symmetry — defects" },
+  };
+  P.raman = {
+    says: "A Raman spectrum, which is how a layer count and a defect density "
+        + "are actually read off a sample.",
+    height: () => 240,
+    draw: (g, box, p) => {
+      const sample = pick(p.sample, Object.keys(RAMAN), "monolayer");
+      const set = RAMAN[sample];
+      const pl = panel(box, { l: 16, r: 14, t: 26, b: 62 });
+      const LO = 1150, HI = 2950;
+      const X = (cm) => pl.x + ((cm - LO) / (HI - LO)) * pl.w;
+      const Y = (v) => pl.y + pl.h - v * (pl.h - 18);
+
+      const pts = [];
+      for (let i = 0; i <= 420; i++) {
+        const cm = LO + ((HI - LO) * i) / 420;
+        let v = 0;
+        for (const [, c, w, h] of set.peaks) {
+          v += h / (1 + ((cm - c) / (w / 2)) ** 2);   // Lorentzian lines
+        }
+        pts.push({ x: X(cm), y: Y(Math.min(1.08, v)) });
+      }
+      poly(g, pts, "dgm-curve", false);
+      axes(g, pl, { y: false });
+      for (const cm of [1500, 2000, 2500]) {
+        el("line", { x1: X(cm), y1: pl.y + pl.h, x2: X(cm), y2: pl.y + pl.h + 4,
+                     class: "dgm-axis" }, g);
+        text(g, { x: X(cm), y: pl.y + pl.h + 16, "text-anchor": "middle",
+                  class: "dgm-ticklab" }, String(cm));
+      }
+      for (const [name, c, , h] of set.peaks) {
+        text(g, { x: X(c), y: Y(Math.min(1.08, h)) - 7, "text-anchor": "middle",
+                  class: "dgm-fig", "data-peak": name }, name);
+      }
+      text(g, { x: pl.x + pl.w / 2, y: pl.y + pl.h + 31,
+                "text-anchor": "middle", class: "dgm-ticklab" }, "Raman shift (cm⁻¹), 514 nm");
+      text(g, { x: box.x + 4, y: box.y + 14, class: "dgm-lab" },
+           p._labelled ? set.reads : `${sample}: ${set.reads}`);
+      text(g, { x: pl.x + pl.w / 2, y: pl.y + pl.h + 46,
+                "text-anchor": "middle", class: "dgm-sub" },
+           "heights show the ratios that matter, not an intensity scale");
+      return { sample, peaks: set.peaks.map((q) => q[0]) };
+    },
+  };
+
+  /* Resistance against gate voltage: the measurement that says the carriers
+     change sign rather than run out. The shape is the physics and the scale
+     is the device, so the scale is left off rather than invented. */
+  P.transfer = {
+    says: "Resistance against gate voltage. The peak is charge neutrality, "
+        + "and either side of it the carriers are of the opposite sign.",
+    height: () => 226,
+    draw: (g, box, p) => {
+      const doping = pick(p.doping, ["none", "p", "n"], "none");
+      const vd = doping === "p" ? 0.3 : doping === "n" ? -0.3 : 0;
+      const pl = panel(box, { l: 36, r: 14, t: 24, b: 50 });
+      const X = (v) => pl.x + ((v + 1) / 2) * pl.w;
+      const Y = (r) => pl.y + pl.h - r * (pl.h - 16);
+
+      const pts = [];
+      for (let i = 0; i <= 300; i++) {
+        const v = -1 + (2 * i) / 300;
+        /* Conductivity rises linearly with carrier density away from
+           neutrality and never reaches zero there - the minimum
+           conductivity, which is the whole surprise of the measurement. */
+        const sigma = Math.hypot(0.16, 2.4 * (v - vd));
+        pts.push({ x: X(v), y: Y(1 / sigma / (1 / 0.16)) });
+      }
+      poly(g, pts, "dgm-curve", false);
+      axes(g, pl, {});
+      el("line", { x1: X(vd), y1: pl.y, x2: X(vd), y2: pl.y + pl.h,
+                   class: "dgm-guide" }, g);
+      text(g, { x: X(vd), y: pl.y - 6, "text-anchor": "middle",
+                class: "dgm-fig" }, "Dirac point");
+      text(g, { x: X(vd) - 14, y: pl.y + pl.h - 10, "text-anchor": "end",
+                class: "dgm-sub" }, "holes");
+      text(g, { x: X(vd) + 14, y: pl.y + pl.h - 10, class: "dgm-sub" },
+           "electrons");
+      text(g, { x: pl.x - 6, y: pl.y + 10, "text-anchor": "end",
+                class: "dgm-ticklab" }, "R");
+      text(g, { x: pl.x + pl.w, y: pl.y + pl.h + 16, "text-anchor": "end",
+                class: "dgm-ticklab" }, "gate voltage");
+      text(g, { x: box.x + 4, y: box.y + box.h - 20, class: "dgm-lab" },
+           doping === "none" ? "undoped: neutral at zero gate"
+             : `${doping}-doped: neutral ${doping === "p" ? "above" : "below"} zero gate`);
+      text(g, { x: box.x + 4, y: box.y + box.h - 4, class: "dgm-sub" },
+           "shape only — the scale is set by the device");
+      return { doping, vd };
+    },
+  };
 
   /* ------------------------------------------------------------------ *
    * Composing.                                                          *

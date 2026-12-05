@@ -74,8 +74,33 @@ function check(name, ok, detail) {
       x2: +l.getAttribute("x2"), y2: +l.getAttribute("y2"),
     }));
     const box = svg.getAttribute("viewBox");
+    /* Everything the plots are made of, read back the same way the lattice
+       is: out of the finished SVG, in its own coordinates. */
+    const pt = (s) => s.trim().split(/\s+/).map((q) => {
+      const [x, y] = q.split(",").map(Number); return { x, y };
+    });
+    const curves = [...svg.querySelectorAll("polyline,polygon")].map((c) => ({
+      cls: c.getAttribute("class") || "", tag: c.tagName.toLowerCase(),
+      pts: pt(c.getAttribute("points") || ""),
+    }));
+    const texts = [...svg.querySelectorAll("text")].map((c) => ({
+      t: c.textContent, x: +c.getAttribute("x"), y: +c.getAttribute("y"),
+      cls: c.getAttribute("class") || "",
+    }));
+    const rules = [...svg.querySelectorAll("line")].map((c) => ({
+      x1: +c.getAttribute("x1"), y1: +c.getAttribute("y1"),
+      x2: +c.getAttribute("x2"), y2: +c.getAttribute("y2"),
+      cls: c.getAttribute("class") || "",
+      layer: (c.closest("g.dgm-moire") || { className: {} })
+        .getAttribute ? (c.closest("g.dgm-moire") || {}).getAttribute?.("class") || "" : "",
+    }));
+    const rings = [...svg.querySelectorAll("ellipse")].map((c) => ({
+      cx: +c.getAttribute("cx"), cy: +c.getAttribute("cy"),
+      rx: +c.getAttribute("rx"), cls: c.getAttribute("class") || "",
+    }));
     host.remove();
     return { atoms, bonds, labels, dims, holes, layers, box,
+             curves, texts, rules, rings,
              caption: (fig.querySelector("figcaption") || {}).textContent || "" };
   }, [spec, width]);
 
@@ -364,6 +389,274 @@ function check(name, ok, detail) {
     check("a spec with nothing in it draws nothing", empty === null, "");
   }
 
+  /* ── the bands, which are a formula and not a shape ───────────────
+     A band structure is the easiest drawing in this whole set to fake and
+     the hardest to catch: two swooping curves look like graphene to almost
+     everyone. So what is checked is the physics the curves are supposed to
+     carry - that they touch at K and nowhere else, and that the width at
+     Gamma is three times the width at M, which is what the tight-binding
+     model says and what a hand-drawn pair of curves never gets right. */
+  {
+    const r = await draw({ parts: [{ primitive: "bands",
+                                     params: { view: "path" } }] }, 760);
+    const up = r && r.curves.find((c) => c.cls === "dgm-curve");
+    const dn = r && r.curves.find((c) => /is-lower/.test(c.cls));
+    check("the dispersion draws two bands",
+      !!up && !!dn && up.pts.length > 200, r ? r.curves.length : "nothing");
+    if (up && dn) {
+      // The tick labels say where Gamma, M and K are along the axis.
+      const tickAt = (name, nth) => {
+        const hits = r.texts.filter((q) => q.t === name
+          && /ticklab/.test(q.cls));
+        return hits.length ? hits[nth || 0].x : null;
+      };
+      const gap = (x) => {
+        const near = (c) => c.pts.reduce((best, q) =>
+          Math.abs(q.x - x) < Math.abs(best.x - x) ? q : best);
+        return Math.abs(near(up).y - near(dn).y);
+      };
+      const atG = gap(tickAt("Γ", 0));
+      const atM = gap(tickAt("M"));
+      const atK = gap(tickAt("K"));
+      check("the two bands meet at K and nowhere else",
+        atK < atG * 0.02 && atM > atG * 0.2,
+        `K ${atK.toFixed(1)}px, M ${atM.toFixed(1)}px, Γ ${atG.toFixed(1)}px`);
+      /* 6t at Gamma against 2t at M: the ratio the model fixes, and the
+         single number that says these came out of the formula. */
+      check("and the bandwidth at Γ is three times the gap at M",
+        Math.abs(atG / atM - 3) < 0.04, (atG / atM).toFixed(3));
+      check("the second Γ closes the path",
+        Math.abs(gap(tickAt("Γ", 1)) - atG) < 1.5, "");
+    }
+
+    /* The density of states is counted over the zone rather than drawn, so
+       it has to come out with nothing at the Dirac point and a pile-up at
+       the van Hove energy. Both fall out of the counting or neither does. */
+    const d = await draw({ parts: [{ primitive: "bands",
+                                     params: { view: "dos" } }] }, 760);
+    const dc = d && d.curves.find((c) => /dgm-curve/.test(c.cls));
+    if (dc) {
+      const ys = dc.pts.map((q) => q.y);
+      const mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const base = Math.min(...dc.pts.map((q) => q.x));
+      const wide = Math.max(...dc.pts.map((q) => q.x)) - base;
+      const atZero = dc.pts.reduce((b, q) =>
+        Math.abs(q.y - mid) < Math.abs(b.y - mid) ? q : b);
+      check("the density of states vanishes at the Dirac point",
+        (atZero.x - base) < wide * 0.08,
+        `${(((atZero.x - base) / wide) * 100).toFixed(1)}% of the way out`);
+      /* The widest point should sit at +-t. Measured against the tick
+         marks rather than their labels: a label carries a few pixels of
+         baseline offset for vertical centring, which is enough to swamp the
+         thing being checked and was quietly eating most of the tolerance
+         here - the check passed by a third of a pixel. */
+      const ticks = d.rules
+        .filter((q) => /dgm-axis/.test(q.cls) && Math.abs(q.y1 - q.y2) < 0.01
+                    && Math.abs(q.x2 - q.x1) < 6)
+        .map((q) => q.y1).sort((a, b) => a - b);
+      const peak = dc.pts.reduce((b, q) => (q.x > b.x ? q : b));
+      // 3t, t, 0, -t, -3t down the axis, so the second and fourth are +-t.
+      const vh = ticks.length === 5 ? [ticks[1], ticks[3]] : [];
+      check("and piles up at the van Hove energy",
+        vh.length === 2 && Math.min(...vh.map((y) => Math.abs(y - peak.y)))
+          < Math.abs(vh[0] - vh[1]) * 0.015,
+        `peak at y ${peak.y.toFixed(1)}, ±t at ${vh.map((y) => y.toFixed(1))}`);
+    } else check("the density of states draws", false, "nothing");
+
+    const cone = await draw({ parts: [{ primitive: "bands",
+      params: { view: "cone", doping: "electron" } }] }, 760);
+    check("the cone draws two cones meeting at a point",
+      !!cone && cone.rings.filter((q) => /dgm-cone/.test(q.cls)).length === 2,
+      cone ? `${cone.rings.length} rims` : "nothing");
+    check("and a doped Fermi level is drawn off the point",
+      !!cone && cone.rings.some((q) => /dgm-fermi/.test(q.cls)),
+      cone ? cone.rings.map((q) => q.cls).join(",") : "");
+    const flat = await draw({ parts: [{ primitive: "bands",
+      params: { view: "cone", doping: "none" } }] }, 760);
+    check("while an undoped one sits exactly on it",
+      !!flat && !flat.rings.some((q) => /dgm-fermi/.test(q.cls)), "");
+  }
+
+  /* ── the Brillouin zone, which is a construction not a hexagon ─────
+     Drawn by clipping reciprocal space against its own lattice, so the
+     thing worth checking is that what came out is a regular hexagon in the
+     right orientation. Thirty degrees off is the classic error, it looks
+     entirely plausible, and it is wrong in a way a physicist spots before
+     they have finished reading the caption. */
+  {
+    const r = await draw({ parts: [{ primitive: "zone", params: {} }] }, 760);
+    const zone = r && r.curves.find((c) => /dgm-zone/.test(c.cls));
+    check("the zone is a hexagon", !!zone && zone.pts.length === 6,
+      zone ? `${zone.pts.length} corners` : "nothing");
+    if (zone && zone.pts.length === 6) {
+      const cx = zone.pts.reduce((s, q) => s + q.x, 0) / 6;
+      const cy = zone.pts.reduce((s, q) => s + q.y, 0) / 6;
+      const rad = zone.pts.map((q) => Math.hypot(q.x - cx, q.y - cy));
+      check("a regular one",
+        (Math.max(...rad) - Math.min(...rad)) / Math.max(...rad) < 0.01,
+        `${Math.min(...rad).toFixed(1)} to ${Math.max(...rad).toFixed(1)}`);
+      /* The lattice is built with its basis bond vertical, which puts the
+         real-space hexagons point-up: their corners sit at 30 degrees off
+         the horizontal. The zone's corners must therefore sit on it. */
+      const ang = zone.pts
+        .map((q) => ((Math.atan2(q.y - cy, q.x - cx) * 180) / Math.PI + 360) % 60);
+      const off = Math.max(...ang.map((a) => Math.min(a, 60 - a)));
+      check("turned 30° from the hexagons in real space, as it claims",
+        off < 1.5, `corners ${off.toFixed(2)}° off`);
+      const names = r.texts.map((q) => q.t);
+      check("with K and K' alternating round it, and Γ and M named",
+        names.filter((t) => t === "K").length === 3
+        && names.filter((t) => t === "K′").length === 3
+        && names.includes("Γ") && names.includes("M"),
+        JSON.stringify(names.slice(0, 10)));
+    }
+  }
+
+  /* ── the moire, which has to be a real superposition ───────────────
+     The whole content of a twisted-bilayer picture is that the big pattern
+     is not drawn: it is what two lattices do. So the two layers must really
+     differ by the stated angle, and the period written on the drawing must
+     be the period in the drawing - a1 over two sine half-theta, measured in
+     pixels against the bonds beside it. */
+  {
+    const turn = 9;
+    const r = await draw({ parts: [{ primitive: "moire",
+      params: { twist_deg: turn } }] }, 760);
+    const layer = (which) => (r ? r.rules.filter((q) =>
+      /dgm-bond/.test(q.cls) && new RegExp(`dgm-moire ${which}`).test(q.layer))
+      : []);
+    const A = layer("a"), B = layer("b");
+    check("a moire draws both lattices", A.length > 100 && B.length > 100,
+      `${A.length} and ${B.length} bonds`);
+    if (A.length && B.length) {
+      const tilt = (set) => {
+        const a = set.map((q) => {
+          const d = ((Math.atan2(q.y2 - q.y1, q.x2 - q.x1) * 180) / Math.PI + 180) % 60;
+          return d;
+        }).sort((u, v) => u - v);
+        return a[Math.floor(a.length / 2)];
+      };
+      check(`and the second really is turned ${turn}°`,
+        Math.abs(((tilt(B) - tilt(A) + 60) % 60) - turn) < 0.5,
+        `${((tilt(B) - tilt(A) + 60) % 60).toFixed(2)}°`);
+      const len = (q) => Math.hypot(q.x2 - q.x1, q.y2 - q.y1);
+      const bondPx = A.map(len).sort((u, v) => u - v)[Math.floor(A.length / 2)];
+      const pxPerNm = bondPx / 0.142;
+      const want = 0.246 / (2 * Math.sin((turn * Math.PI) / 360));
+      const dim = r.rules.filter((q) => Math.abs(q.y1 - q.y2) < 0.01
+        && Math.abs(q.x2 - q.x1) > 20 && !/bond|guide|axis/.test(q.cls));
+      const drawn = dim.length ? Math.max(...dim.map((q) => Math.abs(q.x2 - q.x1))) : 0;
+      check("and the period written on it is the period drawn on it",
+        Math.abs(drawn / pxPerNm - want) / want < 0.02,
+        `drew ${(drawn / pxPerNm).toFixed(3)} nm, formula gives ${want.toFixed(3)}`);
+      check("and the figure it writes is that same number",
+        r.labels.some((t) => t.includes(want.toFixed(2))),
+        JSON.stringify(r.labels.slice(0, 4)));
+    }
+    /* At the magic angle the beat is thirteen nanometres across. Showing a
+       bigger angle instead, unannounced, is the one dishonest thing this
+       drawing could do, so it says the period is wider than the view. */
+    const magic = await draw({ parts: [{ primitive: "moire",
+      params: { twist_deg: 1.1 } }] }, 760);
+    check("at the magic angle it says the pattern is wider than the view",
+      !!magic && magic.labels.some((t) => /wider than this view/.test(t))
+      && magic.labels.some((t) => /magic angle/.test(t)),
+      magic ? JSON.stringify(magic.labels.slice(0, 3)) : "nothing");
+  }
+
+  /* ── the Raman spectrum, where the positions are the facts ─────────
+     D, G and 2D sit where they sit. Read back through the drawing's own
+     axis ticks, because a peak labelled G at the wrong wavenumber is a
+     drawing that would mislead the one kind of reader who looks closely. */
+  {
+    const r = await draw({ parts: [{ primitive: "raman",
+      params: { sample: "defective" } }] }, 760);
+    const tick = (n) => r.texts.find((q) => q.t === String(n)
+      && /ticklab/.test(q.cls));
+    const t1 = r && tick(1500), t2 = r && tick(2500);
+    check("a spectrum draws its axis", !!t1 && !!t2, "");
+    if (t1 && t2) {
+      const cm = (x) => 1500 + ((x - t1.x) / (t2.x - t1.x)) * 1000;
+      const peak = (name) => r.texts.find((q) => q.t === name && /dgm-fig/.test(q.cls));
+      for (const [name, want, tol] of [["D", 1350, 25], ["G", 1582, 25],
+                                       ["2D", 2690, 40]]) {
+        const q = peak(name);
+        check(`the ${name} peak is drawn at ${want} cm⁻¹`,
+          !!q && Math.abs(cm(q.x) - want) < tol,
+          q ? `${cm(q.x).toFixed(0)}` : "missing");
+      }
+    }
+    const mono = await draw({ parts: [{ primitive: "raman",
+      params: { sample: "monolayer" } }] }, 760);
+    const gph = await draw({ parts: [{ primitive: "raman",
+      params: { sample: "graphite" } }] }, 760);
+    const named = (res, n) => res.texts.find((q) => q.t === n && /dgm-fig/.test(q.cls));
+    check("a clean monolayer has no D peak at all",
+      !!mono && !named(mono, "D"), "");
+    /* The diagnostic itself: 2D over G above one is a layer, below one is
+       a stack. If the drawing does not carry that, it is decoration. */
+    check("and its 2D peak stands above its G, while graphite's does not",
+      !!mono && !!gph
+      && named(mono, "2D").y < named(mono, "G").y
+      && named(gph, "2D").y > named(gph, "G").y,
+      mono && gph ? `mono ${named(mono, "2D").y.toFixed(0)}/${named(mono, "G").y.toFixed(0)}`
+        + ` graphite ${named(gph, "2D").y.toFixed(0)}/${named(gph, "G").y.toFixed(0)}` : "");
+  }
+
+  /* ── the transfer curve, whose shape is the whole claim ────────────── */
+  {
+    const r = await draw({ parts: [{ primitive: "transfer", params: {} }] }, 760);
+    const c = r && r.curves.find((q) => /dgm-curve/.test(q.cls));
+    check("a transfer curve draws", !!c && c.pts.length > 100, "");
+    if (c) {
+      const top = c.pts.reduce((b, q) => (q.y < b.y ? q : b));
+      const mid = (Math.min(...c.pts.map((q) => q.x))
+                 + Math.max(...c.pts.map((q) => q.x))) / 2;
+      check("peaking at the neutrality point, which is marked",
+        Math.abs(top.x - mid) < 4
+        && r.texts.some((q) => q.t === "Dirac point" && Math.abs(q.x - top.x) < 4),
+        `peak at ${top.x.toFixed(1)}, middle ${mid.toFixed(1)}`);
+      check("and falling away on both sides, which is the ambipolar claim",
+        c.pts[0].y > top.y + 10 && c.pts[c.pts.length - 1].y > top.y + 10,
+        "");
+      check("named holes on one side and electrons on the other",
+        r.labels.includes("holes") && r.labels.includes("electrons"), "");
+    }
+    const pd = await draw({ parts: [{ primitive: "transfer",
+      params: { doping: "p" } }] }, 760);
+    const nd = await draw({ parts: [{ primitive: "transfer",
+      params: { doping: "n" } }] }, 760);
+    const apex = (res) => res.curves.find((q) => /dgm-curve/.test(q.cls))
+      .pts.reduce((b, q) => (q.y < b.y ? q : b)).x;
+    check("p doping moves the neutrality point one way and n the other",
+      !!pd && !!nd && apex(pd) > apex(nd), "");
+  }
+
+  /* ── and the unit cell, which is what a honeycomb picture hides ───── */
+  {
+    const r = await draw({ parts: [{ primitive: "sheet",
+      params: { cell: true } }] }, 760);
+    check("a sheet can show its unit cell and basis",
+      !!r && r.labels.includes("A") && r.labels.includes("B")
+      && r.labels.some((t) => /a₁/.test(t)) && r.labels.some((t) => /a₂/.test(t)),
+      r ? JSON.stringify(r.labels.slice(0, 8)) : "nothing");
+    check("and writes the repeat once rather than twice",
+      !!r && r.labels.filter((t) => /0\.246/.test(t)).length === 1,
+      r ? JSON.stringify(r.labels.filter((t) => /0\.246/.test(t))) : "");
+    if (r) {
+      /* The rhombus is the lattice vectors, so its sides must be the
+         lattice constant - measured in the same drawing as the bonds. */
+      const cell = r.curves.find((q) => /dgm-cellfill/.test(q.cls));
+      const L = lengths(r.bonds);
+      const bondPx = L.sort((a, c2) => a - c2)[Math.floor(L.length / 2)];
+      const side = cell && Math.hypot(cell.pts[1].x - cell.pts[0].x,
+                                      cell.pts[1].y - cell.pts[0].y);
+      check("and the cell it shades is one lattice vector across",
+        !!cell && Math.abs(side / bondPx - Math.sqrt(3)) < 0.02,
+        cell ? (side / bondPx).toFixed(4) : "no cell");
+    }
+  }
+
   /* ── nothing written on a drawing falls off the edge of it ────────
      The lattice is meant to run out of the frame: a sheet that stops
      neatly at both sides reads as a flake, not as a sheet. Text is not.
@@ -410,6 +703,11 @@ function check(name, ok, detail) {
       route: { steps: [{ name: "methane", note: "carbon source" },
                        { name: "copper at 1000 C", note: "catalyst" },
                        { name: "transfer", note: "onto the target" }] },
+      bands: { view: "path" },
+      zone: { path: true },
+      moire: { twist_deg: 7 },
+      raman: { sample: "defective" },
+      transfer: { doping: "p" },
     };
     const names = await page.evaluate(() => window.Primitives.names());
     check("every primitive has a case here",
