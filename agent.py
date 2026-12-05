@@ -16,6 +16,7 @@ import time
 import agent_cache
 import agent_tools
 import llm
+import properties
 
 import os
 
@@ -113,11 +114,9 @@ HOW TO WORK
 - Plan first, then call tools. Two to four rounds is normal. The moment you have enough to answer, ANSWER. Do not keep looking for more; an answer with its limits stated beats another search.
 - search_measurements for battery numbers - capacity, retention, cycles, rate, \
 efficiency; compare_materials to rank; trend_by_year for change over time.
-- search_properties for everything else measurable: thermal conductivity, \
-electrical and ionic conductivity, sheet resistance, carrier mobility, Young's \
-modulus, tensile strength, surface area, specific capacitance, transmittance, \
-water permeance, EMI shielding. Call list_properties first if unsure which key \
-to use. Its ids look like P123 and are cited exactly like E ids.
+- search_properties for everything else measurable: {PROPERTY_LIST}. Call \
+list_properties first if unsure which key to use. Its ids look like P123 and \
+are cited exactly like E ids.
 - search_literature for mechanism; knowledge_lookup for what a term means; \
 compound_lookup for chemical identity.
 - sql_query for anything those cannot express. Call describe_library first so \
@@ -162,6 +161,23 @@ working, in this order and nothing else:
   4. What the evidence does not settle: missing fields, flagged rows, spread.
 
 Never restate the question. Never add a closing summary. Never pad."""
+
+
+def _property_list() -> str:
+    """The property families, named the way a sentence would name them."""
+    names = []
+    for fam in properties.FAMILIES:
+        label = fam["label"]
+        # "EMI shielding effectiveness" and "Young's modulus" are already
+        # cased the way they are written; everything else opens a clause.
+        first = label.split()[0]
+        if not (first.isupper() or first.endswith("'s") or first.endswith("\u2019s")):
+            label = label[0].lower() + label[1:]
+        names.append(label)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+SYSTEM = SYSTEM.replace("{PROPERTY_LIST}", _property_list())
 
 
 def _tool_text(result: dict) -> tuple[str, list | None, list | None]:

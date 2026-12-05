@@ -34,6 +34,20 @@ class NotThisPapersMeasurement(unittest.TestCase):
             (ev, pr), ([], []),
             f"kept a row it should have refused: {sentence[:90]}")
 
+    def test_the_top_of_a_spread_is_not_the_measurement(self):
+        """This was kept until the range guard was written, and it should not
+        have been. The sentence reports a spread and then states its average
+        in the same breath: 916 is the worst film the authors transferred,
+        and storing it as the sheet resistance moves what the library says
+        the published maximum is. A spread is distinguished from a change by
+        the verb in front of it - "increased from 115.2 to 367.2" still reads
+        from the far end, and the test below pins that.
+        """
+        self.assertRefused(
+            "For PMMA-transferred graphene, the measured sheet resistances"
+            " varied broadly from 446 to 916 Ohm per square (average = 600"
+            " +- 95 Ohm per square).")
+
     def test_a_typical_upper_bound_is_not_a_measurement(self):
         self.assertRefused(
             "The thermal conductivity of isostatically compressed carbon-based"
@@ -110,12 +124,6 @@ class ThisPapersMeasurement(unittest.TestCase):
             " s -1 , and the carrier concentration was about 8.4 x 10 10 cm"
             " -2 , indicating excellent electrical properties of graphene.",
             "carrier_mobility", 58000.0)
-
-    def test_a_measured_sheet_resistance_at_the_top_of_a_range(self):
-        self.assertKept(
-            "For PMMA-transferred graphene, the measured sheet resistances"
-            " varied broadly from 446 to 916 Ohm per square (average = 600"
-            " +- 95 Ohm per square).", "sheet_resistance")
 
     def test_the_after_value_of_a_comparison(self):
         # The same from-to shape as the refused tests, read from the other end.

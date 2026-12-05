@@ -57,17 +57,32 @@
     return t;
   };
 
+  /* The same exponent the answer above the chart uses. A detectivity axis
+     ended at "60,000,000,000,000" and opened at "8.0e-7", two notations for
+     one quantity in one picture, neither of them the "6 × 10⁷" in the
+     sentence beside it. Jones and a picosecond are only ever written with an
+     exponent, so this is most of what the newer families need. */
+  const SUP = "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079";
+  function power(v) {
+    const e = Math.floor(Math.log10(Math.abs(v)));
+    const mant = Number((v / Math.pow(10, e)).toPrecision(2));
+    const sup = String(e).replace("-", "\u207b")
+      .replace(/\d/g, (d) => SUP[+d]);
+    return (mant === 1 ? "" : mant + " \u00d7 ") + "10" + sup;
+  }
+
   /* Readable at a glance, not to five decimals: 0.02, 3.4, 1,183, 2,570. */
   function sig(v) {
     const x = Math.abs(v);
     if (!isFinite(v)) return "–";
     if (x === 0) return "0";
-    if (x < 1e-5) return v.toExponential(1);
+    if (x < 1e-5 || x >= 1e6) return power(v);
     if (x < 1) return String(Number(v.toPrecision(2)));
     if (x < 100) return String(Math.round(v * 10) / 10);
     return Math.round(v).toLocaleString("en-GB");
   }
-  const n0 = (v) => Math.round(v).toLocaleString("en-GB");
+  const n0 = (v) => (Math.abs(v) >= 1e6
+    ? power(v) : Math.round(v).toLocaleString("en-GB"));
 
   /* 0.01, 0.1, 1, 10, 100, 1k, 10k - short, because these sit between the
      lowest and the highest and must not crowd either. */

@@ -373,5 +373,297 @@ class TestContract(unittest.TestCase):
             self.assertTrue(fam["aliases"], fam["key"])
 
 
+class TestTheFarEndOfARange(unittest.TestCase):
+    """A number closing a range somebody stated is not a result.
+
+    Every sentence here was read wrongly before the guard existed. Two of them
+    were out by four and nine orders of magnitude, because papers write the
+    minus sign of an exponent as an en dash: "10\u20133 S cm\u20131" is a thousandth
+    of a siemens per centimetre, and it was stored as three.
+    """
+
+    def test_a_dash_range_does_not_yield_its_top(self):
+        """1.4 is the top of the linear domain; 0.051 is the detection limit.
+        The guard removes the first, and the match nearest the words finds
+        the second."""
+        got = one("The linear domain was 0.5\u20131.4 \u03bcM and the limit of "
+                  "detection of 0.051 \u03bcM dopamine.")
+        self.assertIn("detection_limit_solution", got)
+        self.assertAlmostEqual(got["detection_limit_solution"]["value"], 0.051)
+
+    def test_refusing_the_right_figure_does_not_produce_a_wrong_one(self):
+        """A family is tried under each of its unit patterns in turn. When a
+        guard refused the figure nearest the property's name, the next
+        pattern went looking for another one - so this sentence stored 2,400
+        seconds as a response time, marked verified, and it was the library's
+        reported maximum. The sentence says the response time is under 20
+        milliseconds; 2,400 seconds is how long the device went on cycling.
+        """
+        got = one("Additionally, it demonstrates a fast response time "
+                  "(<20 ms) and robust continuous cycling stability over "
+                  "2400 s.")
+        self.assertNotIn("response_time", got)
+
+    def test_but_the_other_half_of_a_pair_is_still_found(self):
+        """The narrower refusal. Here the nearest figure is refused because
+        it belongs to the other property the sentence names, and the figure
+        that was asked for is in the next unit along."""
+        got = one("The absolute values for modulus and ultimate strength are "
+                  "as high as 17 GPa and 250 MPa at a GO content of 0.07 vol%.")
+        self.assertIn("tensile_strength", got)
+        self.assertAlmostEqual(got["tensile_strength"]["value"], 250.0, places=1)
+
+    def test_a_written_exponent_is_not_a_range(self):
+        """Half the units in this library carry an exponent written out as
+        "-1", and a figure sitting next to one looks exactly like a figure
+        sitting next to a range. The symmetric guard - refusing the *near*
+        end of a range - was measured before it was written and would have
+        deleted 105 correct sheet resistances, among them "2.2 ohm/sq, which
+        is among the lowest values ever achieved", to fix eight detection
+        limits: "2.2 \u03a9 sq -1" is a figure followed by a dash and a digit. It
+        was not written. These are the shapes that have to survive the two
+        guards that were.
+        """
+        from extract_evidence import closes_a_range, split_exponent
+        shapes = [
+            ("a sheet resistance of 147 \u00b1 5 \u03a9 sq -1 , a thickness of 43 \u00b5m",
+             "147 \u00b1 5 \u03a9 sq"),
+            ("EC ranging from 12.5 to 2.65 S cm -1 , and R s lay between "
+             "13.98 and 2.08 \u03a9 sq -1", "2.08 \u03a9 sq"),
+            ("thermal conductivity of 0.681 W m -1 K -1 at 300 K",
+             "0.681 W m -1 K -1"),
+            ("surface area of 1143 m 2 g -1 and a pore volume",
+             "1143 m 2 g -1"),
+            ("capacitance of 264 F g -1 at 0.4 A g -1", "264 F g"),
+            ("a mobility of 58,000 cm 2 V -1 s -1 , and the carrier "
+             "concentration", "58,000 cm 2 V -1 s -1"),
+            ("responsivity of 1.82 A W -1 which are the best results",
+             "1.82 A W -1"),
+            ("detectivity of 1.4 \u00d7 10 10 cm Hz1/2 W -1 at 1550 nm",
+             "1.4 \u00d7 10 10 cm Hz1/2 W -1"),
+        ]
+        for sentence, figure in shapes:
+            self.assertFalse(closes_a_range(sentence, figure), figure)
+            self.assertFalse(split_exponent(sentence, figure), figure)
+
+    def test_a_span_is_not_a_change(self):
+        """Both are written "X to Y". A verb of change before it means Y is
+        what the paper achieved, and that reading is older than this guard."""
+        got = one("The surface area of the micropores increased from 115.2 "
+                  "to 367.2 m 2 /g after the second activation.")
+        self.assertAlmostEqual(got["surface_area"]["value"], 367.2, places=1)
+
+    def test_a_worded_range_does_not_yield_its_top(self):
+        got = one("Grain size was in the range of 20 to 35 nm and the band "
+                  "gap from 1.1 to 2.0 eV.")
+        self.assertNotIn("band_gap", got)
+
+    def test_an_en_dash_exponent_is_not_a_mantissa(self):
+        """Stored as 300 S/m, and 700 S/m for the second one: the pattern
+        cannot see the 10, so it read the exponent as the whole value."""
+        for text in ("The bromides have high lithium ion conductivity "
+                     "(>10\u20133 S cm\u20131).",
+                     "Li 6 PS 5 I shows poor ionic conductivity of "
+                     "10 \u20137 S cm \u20131, which comes from site ordering.",
+                     "Volumetric electrical conductivity reached from "
+                     "10\u221216 to 10\u22123 S/m after adding XGNPs."):
+            got = one(text)
+            self.assertNotIn("ionic_conductivity", got, text)
+            self.assertNotIn("electrical_conductivity", got, text)
+
+    def test_up_to_is_still_a_result(self):
+        """"up to" carries no digits, so the guard must not fire on it."""
+        got = one("The biosensor showed a low detection limit of up to "
+                  "0.033 mM with a fast response.")
+        self.assertIn("detection_limit_solution", got)
+        self.assertAlmostEqual(got["detection_limit_solution"]["value"], 33.0)
+
+    def test_a_plain_result_survives(self):
+        got = one("The LOD was 0.18 \u03bcM by differential pulse voltammetry.")
+        self.assertIn("detection_limit_solution", got)
+
+    def test_scientific_notation_is_not_a_range(self):
+        got = one("A detectivity of 1.1 \u00d7 10 9 Jones was achieved.")
+        self.assertIn("detectivity", got)
+        self.assertAlmostEqual(got["detectivity"]["value"], 1.1e9, places=3)
+
+
+class TestTheNewFamilies(unittest.TestCase):
+    """One sentence per family, taken from the corpus, read correctly."""
+
+    CASES = [
+        ("band_gap", "The energy band gap determined by Tauc's relation was "
+                     "found to be 2.2 eV.", 2.2),
+        ("work_function", "Employing graphene with a work function of 4.55 eV "
+                          "significantly improves Voc.", 4.55),
+        ("photoresponsivity", "The composite photodetector can reach a high "
+                              "responsivity of 8.4 \u00d7 10 2 A/W.", 840.0),
+        ("photoresponsivity", "The highest photoresponsivity of GFS was "
+                              "1.3 mA/W.", 0.0013),
+        ("detectivity", "Photodetectors with high detectivity "
+                        "(~1.4 \u00d7 10 10 cm Hz1/2 W\u22121) are demonstrated.", 1.4e10),
+        ("response_time", "Response time for NO2 was 4.9 min.", 294.0),
+        ("response_time", "A fast rise time of 320 \u03bcs was achieved at 532 nm.",
+         0.00032),
+        ("detection_limit_gas", "A low detection limit of 100 ppb and an "
+                                "excellent selectivity toward NO.", 0.1),
+        ("detection_limit_solution", "The aptasensor exhibited a detection "
+                                     "limit as low as 0.4 nM.", 0.0004),
+    ]
+
+    def test_each_reads_correctly(self):
+        for key, sentence, want in self.CASES:
+            got = one(sentence)
+            self.assertIn(key, got, f"{key} missed: {sentence!r}")
+            if want is not None:
+                self.assertAlmostEqual(
+                    got[key]["value"], want, places=6,
+                    msg=f"{key} from {sentence!r}")
+
+    def test_a_molar_concentration_is_not_a_detection_limit(self):
+        """This family had no alias requirement, so every concentration in
+        the corpus became a detection limit: 87% of the gas rows and a third
+        of the solution rows were salinity, dosing and dye concentrations."""
+        for text in (
+            "The effects of NaCl salinity stress (0, 100, and 200 mM) on the "
+            "growth of Capsicum annum L.",
+            "The PL intensity increased linearly with the progesterone "
+            "concentration range (10\u2013900 nM).",
+            "Gas mixtures containing 50 ppm of CO were used to purge the cell.",
+        ):
+            got = one(text)
+            self.assertNotIn("detection_limit_solution", got, text)
+            self.assertNotIn("detection_limit_gas", got, text)
+
+    def test_an_ambiguous_unit_always_requires_its_own_name(self):
+        """The rule that would have caught it. A percentage, an electronvolt,
+        a second, a part per million and a molarity all appear in abstracts
+        for reasons that have nothing to do with the property being measured,
+        so a family carrying one of those units may never match on the unit
+        alone. A unit nothing else uses - W/mK, Jones, A/W - needs no name."""
+        ambiguous = {"%", "eV", "s", "ppm", "uM", "GPa", "MPa", "nm", "um"}
+        for fam in P.FAMILIES:
+            if fam["unit"] in ambiguous:
+                self.assertTrue(
+                    fam.get("needs_alias"),
+                    f"{fam['key']} is measured in {fam['unit']}, which means "
+                    f"many things, so it must require its own name")
+
+
+class TestWhichFamilyAQuestionAsksFor(unittest.TestCase):
+    """Routing is not extraction. A family can be asked for by words it would
+    never be extracted on, and two families can share every extraction alias.
+    """
+
+    ROUTES = [
+        ("what is the ionic conductivity of the electrolyte",
+         "ionic_conductivity"),
+        ("electrical conductivity of graphene films",
+         "electrical_conductivity"),
+        ("thermal conductivity of graphene", "thermal_conductivity"),
+        ("what band gap can be opened in bilayer graphene", "band_gap"),
+        ("work function of graphene", "work_function"),
+        ("photoresponsivity of graphene photodetectors", "photoresponsivity"),
+        ("specific detectivity", "detectivity"),
+        ("how fast is the response time", "response_time"),
+        ("detection limit for gas sensing of NO2", "detection_limit_gas"),
+        ("what ppb can a gas sensor detect", "detection_limit_gas"),
+        ("lowest detection limit for dopamine in solution",
+         "detection_limit_solution"),
+        ("detection limit of an electrochemical sensing biosensor",
+         "detection_limit_solution"),
+    ]
+
+    def test_every_question_reaches_its_own_family(self):
+        import answer
+        for question, key in self.ROUTES:
+            fam = answer._match_property(question)
+            self.assertIsNotNone(fam, question)
+            self.assertEqual(fam["key"], key, question)
+
+    def test_the_longest_alias_is_not_enough_on_its_own(self):
+        """Both detection families carry "detection limit", so length alone
+        hands a gas question to whichever family is listed first."""
+        import answer
+        shared = set(P.FAMILIES[0]["aliases"])
+        pairs = [(a, b) for a in P.FAMILIES for b in P.FAMILIES
+                 if a is not b
+                 and set(a.get("asked_by") or a["aliases"])
+                 & set(b.get("asked_by") or b["aliases"])]
+        self.assertTrue(pairs, "the case this rule exists for is gone; if "
+                               "no two families share a word any more, the "
+                               "count-then-length rule can be simplified")
+        del shared
+        self.assertEqual(
+            answer._match_property("detection limit for gas sensing")["key"],
+            "detection_limit_gas")
+
+    def test_no_family_is_unreachable(self):
+        import answer
+        for fam in P.FAMILIES:
+            word = sorted(fam.get("asked_by") or fam["aliases"], key=len)[-1]
+            fam2 = answer._match_property(f"what is the {word} of graphene")
+            self.assertIsNotNone(fam2, fam["key"])
+
+
+class TestWhatTheAgentIsToldItHas(unittest.TestCase):
+    """The agent only looks for what its own prompt says is here.
+
+    The list was written out by hand and named twelve families for as long as
+    there were twelve, then went on naming twelve. A question about a band gap
+    went to the literature search instead of the measurements, because the one
+    list the model could see said band gaps were not in the library.
+    """
+
+    def test_the_prompt_names_every_family(self):
+        import agent
+        for fam in P.FAMILIES:
+            head = fam["label"].split()[0].lower()
+            self.assertIn(head.rstrip("'\u2019s"), agent.SYSTEM.lower(),
+                          f"{fam['key']} is in the library and not in the "
+                          f"agent's prompt")
+
+    def test_nothing_is_named_that_is_not_there(self):
+        """The reverse: a family removed from the library has to leave the
+        prompt with it, or the agent searches for something it cannot find."""
+        import agent
+        for gone in ("optical absorption", "domain size", "crystallite"):
+            self.assertNotIn(gone, agent.SYSTEM.lower(), gone)
+
+    def test_a_stored_label_matches_the_family_it_belongs_to(self):
+        """The label is written onto every row at extraction, so renaming a
+        family in properties.py does not rename it in the library: the
+        catalogue said "Gas-phase detection limit" while every row in the
+        table still said "Detection limit, gas phase", and the interface
+        reads the row. Nothing warned. This does.
+        """
+        import sqlite3
+        import db as dbmod
+        try:
+            conn = dbmod.init()
+        except Exception as exc:                       # no library present
+            self.skipTest(f"no database: {exc}")
+        conn.row_factory = sqlite3.Row
+        want = {f["key"]: f["label"] for f in P.FAMILIES}
+        rows = conn.execute(
+            "SELECT DISTINCT property_key, property_label FROM properties"
+        ).fetchall()
+        conn.close()
+        if not rows:
+            self.skipTest("library has no property rows")
+        for r in rows:
+            self.assertIn(r["property_key"], want,
+                          f"{r['property_key']} is in the library and not in "
+                          f"properties.py")
+            self.assertEqual(r["property_label"], want[r["property_key"]],
+                             f"{r['property_key']} was renamed in "
+                             f"properties.py and not in the library")
+
+    def test_the_catalogue_carries_the_words_a_question_may_use(self):
+        """The interface routes on this, so it has to be shipped."""
+        for entry in P.catalogue():
+            self.assertTrue(entry.get("asked_by"), entry["key"])
+
+
 if __name__ == "__main__":
     unittest.main()
