@@ -414,7 +414,8 @@ def run(question: str, history: list[dict] | None = None,
             yield emit({"type": "tool_call", "round": round_no,
                         "name": call["name"], "arguments": call["arguments"]})
             used.add(call["name"])
-            result = agent_tools.run_tool(call["name"], call["arguments"])
+            result = agent_tools.run_tool(call["name"], call["arguments"],
+                                          question=question)
             text, figs, dgms = _tool_text(
                 result if isinstance(result, dict) else {"result": result})
             if figs:

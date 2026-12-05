@@ -257,5 +257,151 @@ class TestSpecShape(unittest.TestCase):
         self.assertEqual(len(again["parts"]), 2)
 
 
+class TestNamedIn(unittest.TestCase):
+    """The one thing that notices a right picture of the wrong subject."""
+
+    def test_a_question_naming_a_piece_finds_it(self):
+        for text, want in [
+                ("show me the Dirac cone", "bands"),
+                ("draw the Brillouin zone", "zone"),
+                ("what does the Raman spectrum look like", "raman"),
+                ("explain the magic angle", "moire"),
+                ("draw a nanoribbon", "ribbon"),
+                ("show me the unit cell", "sheet"),
+                ("what is a nanopore membrane for", "pore"),
+                ("what is reduced graphene oxide", "oxide"),
+                ("how far apart are the layers, interlayer spacing", "stack"),
+                ("show me a transfer curve", "transfer")]:
+            self.assertIn(want, diagram_spec.named_in(text), text)
+
+    def test_a_question_naming_nothing_finds_nothing(self):
+        # Silence is the normal case. A classifier that guessed a topic from
+        # every question would spend its life telling the model it was wrong.
+        for text in ["what is the tensile strength of graphene",
+                     "how many papers mention thermal conductivity",
+                     "what is graphene",
+                     "who is the prime minister of india",
+                     "summarise the library",
+                     ""]:
+            self.assertEqual(diagram_spec.named_in(text), [], text)
+
+    def test_the_terms_match_on_word_boundaries(self):
+        # "does" must not read as "dos", and "import" must not read as "port".
+        self.assertEqual(diagram_spec.named_in("what does graphene do"), [])
+        self.assertEqual(diagram_spec.named_in("imports and exports"), [])
+
+    def test_a_mismatch_is_reported(self):
+        note = diagram_spec.mismatch("show me the Dirac cone", ["sheet"])
+        self.assertIsNotNone(note)
+        self.assertIn("bands", note)
+        self.assertIn("sheet", note)
+
+    def test_drawing_what_was_asked_for_says_nothing(self):
+        self.assertIsNone(
+            diagram_spec.mismatch("show me the Dirac cone", ["bands", "zone"]))
+
+    def test_an_unasked_question_says_nothing_whatever_is_drawn(self):
+        self.assertIsNone(diagram_spec.mismatch("what is graphene", ["stack"]))
+
+    def test_drawing_nothing_where_a_piece_was_named_is_reported(self):
+        self.assertIsNotNone(diagram_spec.mismatch("draw a nanopore", []))
+
+
+class TestTheTool(unittest.TestCase):
+    """The note reaches the model, which is the only point of having it."""
+
+    def test_the_result_carries_the_note(self):
+        import agent_tools
+        out = agent_tools.run_tool(
+            "draw_diagram", {"parts": [{"primitive": "sheet"}]},
+            question="show me the Dirac cone")
+        self.assertTrue(out["drawn"])
+        self.assertIn("bands", out["check"])
+
+    def test_and_is_quiet_when_there_is_nothing_to_say(self):
+        import agent_tools
+        out = agent_tools.run_tool(
+            "draw_diagram", {"parts": [{"primitive": "bands"}]},
+            question="show me the Dirac cone")
+        self.assertIsNone(out["check"])
+
+    def test_a_tool_that_does_not_want_the_question_never_sees_it(self):
+        # run_tool passes it to a named few; handing it to everything would
+        # mean every tool signature had to tolerate it.
+        import agent_tools
+        self.assertEqual(agent_tools.WANTS_QUESTION, {"draw_diagram"})
+
+
+class TestFixtures(unittest.TestCase):
+    """The measurement is only as good as the question set behind it."""
+
+    def setUp(self):
+        import audit_diagrams
+        self.A = audit_diagrams
+
+    def test_every_expected_piece_exists(self):
+        for fix in self.A.FIXTURES:
+            for name in fix["ok"]:
+                self.assertIn(name, diagram_spec.CATALOGUE,
+                              f"{fix['q']}: no such piece {name!r}")
+
+    def test_the_set_covers_both_kinds_of_failure(self):
+        positive = [f for f in self.A.FIXTURES if f["ok"]]
+        negative = [f for f in self.A.FIXTURES if not f["ok"]]
+        self.assertGreaterEqual(len(positive), 25)
+        # Without these, the score rewards drawing something every time.
+        self.assertGreaterEqual(len(negative), 8)
+
+    def test_most_questions_do_not_name_their_answer(self):
+        """Otherwise the score measures keyword matching, not judgement."""
+        unnamed = [f for f in self.A.FIXTURES
+                   if f["ok"] and not diagram_spec.named_in(f["q"])]
+        self.assertGreaterEqual(len(unnamed), 12)
+
+    def test_every_piece_is_asked_for_by_something(self):
+        asked = set()
+        for fix in self.A.FIXTURES:
+            asked |= fix["ok"]
+        missing = sorted(set(diagram_spec.CATALOGUE) - asked)
+        self.assertEqual(missing, [], f"never put to the test: {missing}")
+
+    def test_the_verdicts(self):
+        V = self.A.verdict
+        self.assertEqual(V({"ok": {"bands"}}, ["bands"]), "hit")
+        self.assertEqual(V({"ok": {"bands"}}, ["sheet"]), "wrong")
+        self.assertEqual(V({"ok": {"bands"}}, ["bands", "raman"]), "wrong")
+        self.assertEqual(V({"ok": {"bands"}}, []), "missed")
+        self.assertEqual(V({"ok": {"sheet"}, "skip": True}, []), "hit")
+        self.assertEqual(V({"ok": set()}, []), "hit")
+        self.assertEqual(V({"ok": set()}, ["sheet"]), "spurious")
+
+    def test_a_piece_is_recognised_however_it_is_written_down(self):
+        """Every failure this audit has found so far was its own reading."""
+        for raw, want in [("bands", "bands"),
+                          ("bands(view=cone)", "bands"),
+                          (" Bands ", "bands"),
+                          ('"ribbon"', "ribbon"),
+                          ("stack, layers=4", "stack"),
+                          ("", "")]:
+            self.assertEqual(self.A.piece_name(raw), want, repr(raw))
+
+    def test_a_reply_that_says_nothing_is_not_an_answer(self):
+        # Counted apart from the rate, because a truncated reply scored as
+        # "drew nothing" is this file inventing a failure and billing it to
+        # the model. It did exactly that, for six questions, twice.
+        self.assertEqual(self.A.verdict({"ok": {"bands"}}, []), "missed")
+
+    def test_the_prompt_it_measures_is_the_shipped_one(self):
+        text = self.A.instructions()
+        self.assertIn("SHOWING RATHER THAN TELLING", text)
+        for name in diagram_spec.CATALOGUE:
+            self.assertIn(name + ":", text)
+
+    def test_the_question_it_asks_adds_no_permission_of_its_own(self):
+        """One invented clause cost thirteen false failures."""
+        self.assertNotIn("in words alone", self.A.ASK)
+        self.assertIn("only when no piece", self.A.ASK)
+
+
 if __name__ == "__main__":
     unittest.main()

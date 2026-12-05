@@ -22,6 +22,7 @@ month.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # Every piece, what it is for, and what it takes. `enum` constrains a value to
@@ -29,6 +30,7 @@ from typing import Any
 # `rows` is a list of small objects, each with its own fields.
 CATALOGUE: dict[str, dict[str, Any]] = {
     "sheet": {
+        "named_by": ["unit cell", "sublattice", "vacanc", "lattice constant"],
         "shows": "A sheet of graphene seen from above: carbon in a honeycomb, "
                  "with the bond length and the repeat written on it. "
                  "Optionally with one atom missing or one atom swapped for "
@@ -50,6 +52,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "ribbon": {
+        "named_by": ["nanoribbon", "ribbon", "armchair", "zigzag"],
         "shows": "A nanoribbon with a named edge. The edge is produced by "
                  "cutting the lattice in that direction, so a ribbon labelled "
                  "zigzag is zigzag.",
@@ -59,6 +62,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "stack": {
+        "named_by": ["interlayer", "stacking", "ab-stack", "intercalat",
+                      "how far apart"],
         "shows": "Sheets stacked, seen from the side, with the spacing "
                  "between them written on it. The drawing that separates "
                  "graphene from few-layer graphene from graphite, and the "
@@ -73,6 +78,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "pore": {
+        "named_by": ["nanopore", "pore", "membrane", "desalinat", "filtrat",
+                      "permeat", "sieve"],
         "shows": "A pore cut through an otherwise impermeable sheet, with its "
                  "width written on it and what passes and what is held back "
                  "named. The membrane drawing.",
@@ -85,6 +92,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "oxide": {
+        "named_by": ["graphene oxide", "rgo", "epoxide", "hydroxyl",
+                      "oxygen group", "oxidis", "oxidiz"],
         "shows": "A sheet seen edge-on with oxygen groups on it, as made or "
                  "after reduction. The drawing for graphene oxide and reduced "
                  "graphene oxide.",
@@ -96,6 +105,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "device": {
+        "named_by": ["cross-section", "layer stack", "heterostructure"],
         "shows": "Something built out of layers, in section, with each layer "
                  "named and its thickness given. Thicknesses are drawn to a "
                  "log scale and the drawing says so.",
@@ -107,6 +117,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "route": {
+        "named_by": ["process flow", "synthesis route", "step by step"],
         "shows": "The steps of a process in order, as boxes and arrows. For "
                  "how something is made or measured, which is half of what "
                  "people ask to be shown.",
@@ -118,6 +129,9 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "bands": {
+        "named_by": ["dirac cone", "dirac point", "band structure", "band gap",
+                      "bandgap", "density of states", "dispersion",
+                      "electronic structure", "fermi level"],
         "shows": "The electronic bands, worked out from the tight-binding "
                  "model rather than sketched. Three views: the dispersion "
                  "along the usual path through the Brillouin zone, the "
@@ -135,6 +149,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "zone": {
+        "named_by": ["brillouin", "reciprocal space", "reciprocal lattice",
+                      "k-space", "k space", "high-symmetry"],
         "shows": "The Brillouin zone: reciprocal space, with Gamma, M, K and "
                  "K' marked and optionally the path between them. Pairs with "
                  "the bands view of the same name, and shows that the zone "
@@ -145,6 +161,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "moire": {
+        "named_by": ["moire", "moiré", "twisted bilayer", "twist angle",
+                      "magic angle", "superlattice"],
         "shows": "Two sheets twisted against each other, with the moire "
                  "period worked out from the angle. The drawing for twisted "
                  "bilayer graphene and the magic angle.",
@@ -157,6 +175,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "raman": {
+        "named_by": ["raman", "2d peak", "g peak", "d peak", "spectrum",
+                      "spectra"],
         "shows": "A Raman spectrum with the D, G and 2D peaks where they "
                  "really sit. How a layer count and a defect density are "
                  "actually read off a sample, so the drawing for "
@@ -170,6 +190,8 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         },
     },
     "transfer": {
+        "named_by": ["transfer curve", "gate voltage", "field effect",
+                      "ambipolar", "field-effect"],
         "shows": "Resistance against gate voltage: the peak at charge "
                  "neutrality with carriers of opposite sign either side. The "
                  "drawing for field-effect and device questions. Shape only "
@@ -182,6 +204,47 @@ CATALOGUE: dict[str, dict[str, Any]] = {
 }
 
 MAX_PARTS = 3
+
+
+def named_in(question: str) -> list[str]:
+    """Which pieces the question asks for by name.
+
+    Not a classifier and not trying to be one. It fires on the name of a
+    thing - "Dirac cone", "Raman", "magic angle" - because a reader who used
+    the word is owed the picture of it, and because guessing a topic from a
+    question is exactly the sort of judgement that would produce confident
+    nonsense here. A question naming nothing produces nothing.
+    """
+    text = " " + re.sub(r"\s+", " ", str(question or "").lower()) + " "
+    hit = []
+    for name, spec in CATALOGUE.items():
+        for term in spec.get("named_by", ()):
+            if re.search(r"(?<![a-z])" + re.escape(term), text):
+                hit.append(name)
+                break
+    return hit
+
+
+def mismatch(question: str, drawn) -> str | None:
+    """A note when the reader named one picture and another was drawn.
+
+    Advisory, never a refusal: the model may have a reason, and a question
+    can name a thing while wanting something else beside it. But a question
+    that says "Raman" and a drawing that is a stack of sheets is worth one
+    sentence in the loop, because nothing else in this build would ever
+    mention it.
+    """
+    want = named_in(question)
+    if not want:
+        return None
+    got = [str(d) for d in (drawn or [])]
+    if any(w in got for w in want):
+        return None
+    return ("The question asks for " + ", ".join(want)
+            + " by name, and what was drawn is "
+            + (", ".join(got) if got else "nothing")
+            + ". Draw what was asked for unless there is a reason not to, "
+              "and if there is, say it in the answer.")
 
 
 def catalogue_text() -> str:

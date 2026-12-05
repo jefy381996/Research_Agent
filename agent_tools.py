@@ -448,7 +448,7 @@ def run_analysis(code, **_):
     return result
 
 
-def draw_diagram(parts=None, caption="", claim="", **_):
+def draw_diagram(parts=None, caption="", claim="", _question="", **_):
     """Compose a diagram out of pieces whose geometry is already right.
 
     The model never writes drawing code. It names pieces from a fixed list
@@ -466,9 +466,10 @@ def draw_diagram(parts=None, caption="", claim="", **_):
     if not checked["ok"]:
         return {"drawn": False, "error": checked["error"]}
     spec = checked["spec"]
+    drew = [part["primitive"] for part in spec["parts"]]
     return {
         "drawn": True,
-        "parts": [part["primitive"] for part in spec["parts"]],
+        "parts": drew,
         # The model is told what went on screen and nothing more; the spec
         # itself is stripped before it sees any of this, the same way a
         # figure from run_analysis is.
@@ -477,6 +478,11 @@ def draw_diagram(parts=None, caption="", claim="", **_):
                 "figures from it; the constants it writes on itself are "
                 "properties of the material and carry no citation.",
         "dropped": checked["notes"] or None,
+        # The one thing in this build that notices a correct drawing of
+        # the wrong subject. It fires only when the question names a piece
+        # outright, so it is nearly always silent and worth reading when it
+        # is not.
+        "check": diagram_spec.mismatch(_question, drew),
         "_diagrams": [spec],
     }
 
@@ -735,12 +741,21 @@ def tool_specs() -> list[dict]:
         for name, desc, schema in SCHEMAS]
 
 
-def run_tool(name: str, arguments: dict) -> dict:
+# Tools that are given the reader's question as well as their arguments.
+# Kept to a list rather than passed to everything, so a tool only sees it
+# where seeing it is part of the job.
+WANTS_QUESTION = {"draw_diagram"}
+
+
+def run_tool(name: str, arguments: dict, question: str = "") -> dict:
     fn = REGISTRY.get(name)
     if not fn:
         return {"error": f"no such tool {name!r}"}
+    args = dict(arguments or {})
+    if name in WANTS_QUESTION:
+        args["_question"] = question
     try:
-        return fn(**(arguments or {}))
+        return fn(**args)
     except TypeError as exc:
         return {"error": f"bad arguments for {name}: {exc}"}
     except Exception as exc:                 # a tool failing never ends the turn
