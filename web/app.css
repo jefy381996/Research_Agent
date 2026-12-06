@@ -2004,6 +2004,52 @@ html.talking,html.talking body{overflow:hidden;overscroll-behavior:none;
 .dgm-overlat{paint-order:stroke;stroke:var(--surf);stroke-width:3.5px;
   stroke-linejoin:round}
 
+/* ---- the same structures, turned by hand -------------------------------
+   One rule here earns its place over all the others: touch-action none.
+   Without it a finger dragged across the figure scrolls the page instead of
+   turning the structure, which is the whole point of drawing it in three
+   dimensions, and it fails only on a phone where it is hardest to notice.
+
+   Everything else is restraint. A turning structure already carries depth
+   in its overlap and its fading, so the atoms keep the flat drawings'
+   single colour and the second sheet is a tint of it rather than a new hue:
+   two sheets are one thing seen twice, not two series. */
+.sol-svg{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
+.sol-svg.is-turning{cursor:grabbing}
+/* Focus is moved onto the figure when it opens, so the arrow keys work
+   without hunting for it first. That is a programmatic focus, which does not
+   match :focus-visible, so without the first rule the browser's own ring is
+   drawn instead - a hard white rectangle round the whole picture. The ring
+   that matters is the one a keyboard user gets, and it is kept. */
+.sol-svg:focus{outline:none}
+.sol-svg:focus-visible{outline:2px solid var(--viz);outline-offset:3px;
+  border-radius:8px}
+.sol-atoms circle,.sol-bonds line{transition:none}
+.dgm-atom.is-upper{fill:color-mix(in srgb,var(--viz) 58%,var(--surf))}
+.dgm-atom.is-guest{fill:var(--viz-flag)}
+/* Thicker than the flat drawings' bonds. These are seen at an angle and
+   through the depth fade, and the hairline that reads cleanly head-on
+   disappears the moment the structure is turned away from the reader. */
+.sol-bonds .dgm-bond{stroke-width:2.6;
+  stroke:color-mix(in srgb,var(--viz) 60%,var(--surf))}
+.dgm-atom.is-context{fill:color-mix(in srgb,var(--viz) 50%,var(--surf))}
+.sol-vec{stroke:var(--viz-flag);stroke-width:1.8;stroke-linecap:round}
+
+/* The hand-turning offer. It sits under a flat drawing and reads as an
+   aside, not as the answer: a question that was answered in two dimensions
+   has been answered, and this is the extra look. */
+.sol-offer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:16px 0 0;font:450 12.5px/1.5 var(--sans);color:var(--ink-3)}
+.sol-offer button{font:600 12.5px var(--sans);color:var(--viz);
+  background:var(--viz-soft);border:1px solid transparent;border-radius:999px;
+  padding:6px 12px;cursor:pointer;
+  transition:background var(--t-fast),border-color var(--t-fast)}
+.sol-offer button:hover{border-color:color-mix(in srgb,var(--viz) 40%,transparent)}
+.sol-offer button:focus-visible{outline:2px solid var(--viz);outline-offset:2px}
+.sol-offer.is-open button{color:var(--ink-3);background:var(--surf-2)}
+.sol-hint{font:450 12px var(--sans);color:var(--ink-3)}
+@media(max-width:640px){.sol-offer{font-size:12px}}
+
 @media(max-width:640px){.dgm-cap{font-size:12px}}
 
 /* ---- what the literature reports, drawn --------------------------------
