@@ -86,6 +86,21 @@
     s = s.replace(/[*_`#>|]/g, " ");                // markdown furniture
     s = s.replace(/&[a-z]+;/gi, " ");               // stray entities
     s = s.replace(/–|—/g, " to ");        // en and em dashes
+    /* "8.5 × 10¹¹ Jones" is how a detectivity is written and the one thing a
+       speech engine will not read: the superscripts are dropped, or spelled
+       out as separate digits, so a listener hears "ten eleven". Detectivity
+       and a picosecond response time are only ever written this way, so this
+       is not a corner - it is most of two families. The written answer keeps
+       the superscript a reader expects; the words happen here. */
+    s = s.replace(/10([\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207b]+)/g,
+      (_, sup) => {
+        const digits = sup.replace(/\u207b/g, "-")
+          .replace(/[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]/g, (c) =>
+            "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079".indexOf(c));
+        const neg = digits.startsWith("-");
+        return "ten to the power " + (neg ? "minus " + digits.slice(1) : digits);
+      });
+    s = s.replace(/\s*\u00d7\s*/g, " times ");       // 8.5 × 10 -> 8.5 times ten
     TERMS.forEach(([re, word]) => { s = s.replace(re, word); });
     UNITS.forEach(([re, word]) => { s = s.replace(re, " " + word); });
     s = s.replace(/(\d)\s*%/g, "$1 percent");

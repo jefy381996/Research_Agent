@@ -282,9 +282,21 @@ def _match_property(question: str):
     low = (question or "").lower()
     best = None
     for fam in properties.FAMILIES:
-        for alias in fam["aliases"]:
-            if alias in low and (best is None or len(alias) > best[1]):
-                best = (fam, len(alias))
+        # A family can be asked for by words it would never be extracted on.
+        # "detection limit" is in both detection families, so without the
+        # wider list a question about dopamine in solution is answered with
+        # gas-phase parts per million.
+        words = fam.get("asked_by") or fam["aliases"]
+        hit = [a for a in words if a in low]
+        if not hit:
+            continue
+        # How many of the family's own words the question used, then the
+        # longest. Length alone cannot read "the detection limit for gas
+        # sensing": both detection families carry the long shared phrase, and
+        # the word that settles it - "gas sensing" - is the shorter one.
+        rank = (len(hit), max(len(a) for a in hit))
+        if best is None or rank > best[1]:
+            best = (fam, rank)
     return best[0] if best else None
 
 

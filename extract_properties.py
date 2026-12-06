@@ -30,7 +30,8 @@ import properties as P
 from extract_evidence import (A_BOUND, A_DELTA, BOUND_LOOKBACK, CONTROL,
                               CONTROL_LOOKBACK, DELTA_LOOKBACK, GRAPHENE_FORMS,
                               OMITTED, PARTNERS, _corroborated, _first_match,
-                              is_baseline, normalise, one_of_a_pair, sentences)
+                              closes_a_range, is_baseline, normalise,
+                              one_of_a_pair, sentences, split_exponent)
 
 APPLICATIONS = [
     ("thermal management", (r"thermal\s+management", r"heat\s+dissipat",
@@ -143,8 +144,25 @@ def rows_for_sentence(sentence: str, title: str, abstract: str,
                  and sum(1 for g in named
                          if g.get("shares_unit_with") == f["shares_unit_with"]) > 1}
 
+    # A family is tried under each of its unit patterns in turn, and the
+    # figure nearest where the property was named wins. When a guard refuses
+    # that figure, the next pattern used to go looking for another one - so
+    # refusing the right answer produced a wrong one. "It demonstrates a fast
+    # response time (<20 ms) and robust continuous cycling stability over
+    # 2400 s" stored 2400 seconds as the response time, marked verified,
+    # because "<20 ms" is a bound and the seconds pattern then found the
+    # stability figure at the far end of the sentence. Once the nearest
+    # figure has been refused, this sentence has nothing to say about that
+    # family.
+    # Not every refusal is the same kind. A bound, a change, a control, a
+    # range's far end and a lost exponent all say the sentence offers this
+    # family no usable figure, so the family is closed. The pair guards say
+    # something narrower - this figure belongs to the other property named -
+    # and there the next unit along is where the right figure is.
+    refused: set[str] = set()
+
     for fam, rx, scale in _COMPILED:
-        if fam["key"] in seen_keys:
+        if fam["key"] in seen_keys or fam["key"] in refused:
             continue
         alias = _ALIAS_RE[fam["key"]].search(work)
         if fam.get("needs_alias"):
@@ -165,7 +183,8 @@ def rows_for_sentence(sentence: str, title: str, abstract: str,
             continue
         value *= scale
         if value <= 0:
-            continue           # a property of zero is a parse, not a result
+            # A parse that failed, not a figure the sentence offered.
+            refused.add(fam["key"]); continue
 
         # The guards the battery reader has used all along, and this one never
         # did. The audit found all four classes here and none there: a bound
@@ -174,16 +193,20 @@ def rows_for_sentence(sentence: str, title: str, abstract: str,
         # ohm/sq" put on the composite) and the near end of a from-to pair.
         before = work[:match.start()]
         if A_BOUND.search(before[-BOUND_LOOKBACK:]):
-            continue
+            refused.add(fam["key"]); continue
         if A_DELTA.search(before[-DELTA_LOOKBACK:]):
-            continue
+            refused.add(fam["key"]); continue
         if (CONTROL.search(before[-CONTROL_LOOKBACK:])
                 or OMITTED.search(before)):
-            continue
+            refused.add(fam["key"]); continue
         if is_baseline(work, match.group(0)):
             continue
         if one_of_a_pair(work, match.group(0)):
             continue
+        if closes_a_range(work, match.group(0)):
+            refused.add(fam["key"]); continue
+        if split_exponent(work, match.group(0)):
+            refused.add(fam["key"]); continue
         flags = _flags_for(fam, value, work)
         if _modelled_near(work, match.span()):
             flags.append("modelled_not_measured")
@@ -340,6 +363,19 @@ def main():
     print(f"rows in table    {total}")
     for key, count, verified in by_key:
         print(f"  {key:26} {count:5}  verified {verified}")
+
+    # The rows this run replaced carried a sample_form, and the new ones do
+    # not: that column is written by a separate pass. Nothing used to say so,
+    # and a re-run left every abstract row unlabelled - which silently took
+    # away the split between a sheet and a foam, the one thing that stops
+    # "graphene's thermal conductivity" being answered with a median that is
+    # true of neither. The interface showed no error; a test caught it.
+    unlabelled = conn.execute(
+        "SELECT count(*) FROM properties WHERE sample_form IS NULL").fetchone()[0]
+    if unlabelled:
+        print(f"\n{unlabelled} rows have no sample_form. Run this next, or the"
+              f" answers lose the split by sample shape:\n"
+              f"    python3 label_forms.py")
     conn.close()
 
 

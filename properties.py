@@ -231,6 +231,170 @@ FAMILIES = [
         "patterns": [(NUM + r"\s*dB(?!\s*[.\u00b7/]?\s*(?:c?m|g|kg|per|/))", 1.0)],
         "needs_alias": True,
     },
+    # ---------------------------------------------------------------- #
+    # Semiconductors, photonics and sensing.                             #
+    #                                                                    #
+    # The twelve families above answer energy storage, composites and    #
+    # membranes, which is where this library started. They answer almost #
+    # nothing about a transistor, a photodetector or a gas sensor: a     #
+    # reader asking about any of those got papers it could cite and no   #
+    # figure it could quote.                                             #
+    #                                                                    #
+    # Seven things were considered and left out. Four never got as far   #
+    # as a pattern, because each is a bare number with no unit to anchor #
+    # it: a transistor's on/off ratio, an oxide's C/O ratio, a sensor's  #
+    # sensitivity (which has no canonical unit at all - every paper      #
+    # picks its own) and a production yield in percent. The number       #
+    # nearest the phrase would be wrong often enough to matter, which is #
+    # the one failure this file exists to avoid.                         #
+    #                                                                    #
+    # Three were written, measured against the corpus and then deleted,  #
+    # which is the more useful record:                                   #
+    #                                                                    #
+    #   optical absorption - a percentage next to the word "absorption". #
+    #     Half of what it found was water absorption, moisture uptake    #
+    #     and, in one row, a filler loading: "the water absorption of    #
+    #     the sample containing 0.5% GNPs" was stored as 0.5% absorbed   #
+    #     light. A monolayer absorbs 2.3% of visible light, and that is  #
+    #     a constant the drawings already state rather than a            #
+    #     measurement worth a median.                                    #
+    #                                                                    #
+    #   single-crystal domain size - how large a crystal a growth run    #
+    #     produced, which is what a production process is judged on. In  #
+    #     8,000 abstracts it found ten rows and nine were somebody       #
+    #     else's material: "crystallite size" and "grain size" are what  #
+    #     every XRD paper calls the Scherrer width of its nanoparticles. #
+    #     Narrowing the aliases to "domain size" left nothing. So the    #
+    #     library holds no production figure at all, and says so,        #
+    #     rather than holding ceria particle sizes labelled as graphene  #
+    #     domains.                                                       #
+    #                                                                    #
+    #   contact resistance - one row in 8,000 abstracts. Papers report   #
+    #     it in a table, not a summary.                                  #
+    # ---------------------------------------------------------------- #
+    {
+        # Pristine graphene has no gap at all, which is the whole problem
+        # with using it as a semiconductor. These are its derivatives:
+        # oxides, quantum dots, ribbons, bilayers under a field.
+        "key": "band_gap",
+        "shares_unit_with": "electronvolt",
+        "label": "Band gap",
+        "unit": "eV",
+        "aliases": ["band gap", "bandgap", "band-gap", "energy gap",
+                    "optical gap", "transport gap", "gap opening"],
+        "low": 0.0001, "high": 12,
+        "patterns": [
+            (NUM + r"\s*meV", 0.001),
+            (NUM + r"\s*(?-i:eV)", 1.0),
+        ],
+        "needs_alias": True,
+    },
+    {
+        # The other thing measured in electronvolts, and the reason the two
+        # share a contested unit: "a work function of 4.5 eV opened a band
+        # gap of 0.25 eV" must produce neither rather than one of them twice.
+        "key": "work_function",
+        "shares_unit_with": "electronvolt",
+        "label": "Work function",
+        "unit": "eV",
+        "aliases": ["work function", "workfunction"],
+        "low": 1.0, "high": 9.0,
+        "patterns": [
+            (NUM + r"\s*meV", 0.001),
+            (NUM + r"\s*(?-i:eV)", 1.0),
+        ],
+        "needs_alias": True,
+    },
+    {
+        "key": "photoresponsivity",
+        "label": "Photoresponsivity",
+        "unit": "A/W",
+        "aliases": ["responsivity", "photoresponsivity", "photo-responsivity",
+                    "photoresponse"],
+        # Graphene detectors run from a few mA/W bare to 10^7 A/W in a
+        # hybrid with quantum dots, which is most of the interest in them.
+        "low": 1e-9, "high": 1e8,
+        "patterns": [
+            (NUM + r"\s*(?-i:mA)" + PER + r"(?-i:W)" + E1 + r"(?![a-z])", 0.001),
+            (NUM + r"\s*(?:\u00b5|\u03bc|u)(?-i:A)" + PER + r"(?-i:W)" + E1, 1e-6),
+            (NUM + r"\s*(?-i:A)" + PER + r"(?-i:W)" + E1 + r"(?![a-z])", 1.0),
+            (NUM + r"\s*(?-i:A)\s*(?-i:W)" + E1, 1.0),
+        ],
+    },
+    {
+        "key": "detectivity",
+        "label": "Specific detectivity",
+        "unit": "Jones",
+        "aliases": ["detectivity", "specific detectivity", "d*"],
+        "low": 1e6, "high": 1e15,
+        "patterns": [
+            (NUM + r"\s*(?-i:J)ones", 1.0),
+            (NUM + r"\s*cm\s*(?-i:Hz)\s*1?" + PER + r"?2?\s*(?-i:W)" + E1, 1.0),
+        ],
+        "needs_alias": True,
+    },
+    {
+        # A sensor's or a detector's speed. Bare seconds are dangerous - a
+        # sentence counts cycles, samples and minutes too - so the alias is
+        # required and the match nearest it wins.
+        "key": "response_time",
+        "label": "Response time",
+        "unit": "s",
+        "aliases": ["response time", "recovery time", "rise time",
+                    "fall time", "response/recovery"],
+        "low": 1e-13, "high": 100_000,
+        "patterns": [
+            (NUM + r"\s*(?-i:ms)(?![a-z])", 0.001),
+            (NUM + r"\s*(?:\u00b5|\u03bc|u)s(?![a-z])", 1e-6),
+            (NUM + r"\s*(?-i:ns)(?![a-z])", 1e-9),
+            (NUM + r"\s*(?-i:ps)(?![a-z])", 1e-12),
+            (NUM + r"\s*s(?:ec(?:onds?)?)?(?![a-z])", 1.0),
+            (NUM + r"\s*min(?:utes?)?(?![a-z])", 60.0),
+        ],
+        "needs_alias": True,
+    },
+    {
+        # Gas sensing. Parts per million is unambiguous, which is why this
+        # is split from the solution-phase limit below rather than forcing
+        # a conversion that depends on the analyte.
+        "key": "detection_limit_gas",
+        "label": "Gas-phase detection limit",
+        "unit": "ppm",
+        "aliases": ["limit of detection", "detection limit", "lod",
+                    "lowest detectable", "detect as low as"],
+        "low": 1e-7, "high": 1_000_000,
+        "patterns": [
+            (NUM + r"\s*ppb(?![a-z])", 0.001),
+            (NUM + r"\s*ppt(?![a-z])", 1e-6),
+            (NUM + r"\s*ppm(?![a-z])", 1.0),
+        ],
+        "asked_by": ["detection limit", "limit of detection", "lod", "ppb", "ppm",
+                     "gas sensing", "gas sensor", "detect gas",
+                     "sense gas", "gas detection"],
+        "needs_alias": True,
+    },
+    {
+        # Electrochemical and biosensing, where the limit is a concentration.
+        # Bare "M" is left out on purpose: it is as often an electrolyte
+        # molarity in the same sentence.
+        "key": "detection_limit_solution",
+        "label": "Solution-phase detection limit",
+        "unit": "uM",
+        "aliases": ["limit of detection", "detection limit", "lod",
+                    "lowest detectable", "detect as low as"],
+        "low": 1e-9, "high": 1e6,
+        "patterns": [
+            (NUM + r"\s*(?-i:pM)(?![a-z])", 1e-6),
+            (NUM + r"\s*(?-i:nM)(?![a-z])", 0.001),
+            (NUM + r"\s*(?:\u00b5|\u03bc|u)(?-i:M)(?![a-z])", 1.0),
+            (NUM + r"\s*(?-i:mM)(?![a-z])", 1000.0),
+        ],
+        "asked_by": ["detection limit", "limit of detection", "lod", "nanomolar",
+                     "micromolar", "picomolar", "in solution",
+                     "electrochemical sensing", "biosensor",
+                     "aptasensor", "detect dopamine", "detect glucose"],
+        "needs_alias": True,
+    },
 ]
 
 BY_KEY = {f["key"]: f for f in FAMILIES}
@@ -239,5 +403,10 @@ BY_KEY = {f["key"]: f for f in FAMILIES}
 def catalogue() -> list[dict]:
     """What the library can answer about, for the interface and the agent."""
     return [{"key": f["key"], "label": f["label"], "unit": f["unit"],
-             "aliases": f["aliases"], "range": [f["low"], f["high"]]}
+             "aliases": f["aliases"],
+             # What a question may use to pick this family, which is not the
+             # same list as what a sentence must contain to be read. The
+             # interface routes on this too, by the same rule as the server.
+             "asked_by": list(f.get("asked_by") or f["aliases"]),
+             "range": [f["low"], f["high"]]}
             for f in FAMILIES]

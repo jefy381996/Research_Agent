@@ -6,12 +6,14 @@ toxicity and production. It answers from stored data and nothing else:
 reference entries for the fundamentals, measurements pulled out of published
 papers, and calculators you can audit.
 
-**285 reference entries · 16,241 measurements · 104,649 papers · 34 compounds ·
-28 calculators.** The measurements come in two halves: 9,481 battery
+**285 reference entries · 23,305 measurements · 104,649 papers · 34 compounds ·
+28 calculators.** The measurements come in two halves: 12,172 battery
 performance figures — capacity, retention, cycle life, rate, efficiency — and
-6,760 material properties across twelve families, from thermal conductivity and
-sheet resistance to Young's modulus, surface area, optical transmittance, water
-permeance and EMI shielding. 11,900 of them are verified; the rest carry a flag
+11,133 material properties across nineteen families, from thermal conductivity,
+sheet resistance and Young's modulus to band gap and work function for
+semiconductors, photoresponsivity, detectivity and response time for
+photodetectors, and detection limits in gas and in solution for sensors.
+15,536 of them are verified; the rest carry a flag
 saying what is doubtful about them, and the answering engine serves verified
 rows only.
 
@@ -276,7 +278,7 @@ sending the link to anyone.
 | [OpenAlex](https://openalex.org) | 83,409 paper records, 2019 onward, 18,699 of them shipping with their abstract | CC0 |
 | [Wikipedia](https://en.wikipedia.org) | 285 reference entries across 19 categories, stored verbatim with a link to each original | CC BY-SA 4.0 |
 | [PubChem](https://pubchem.ncbi.nlm.nih.gov) | 34 compounds: formula, mass, structure | public domain |
-| This repository | 16,241 measurements extracted from the papers (9,481 battery, 6,760 material property), and 28 calculators | the repository's licence |
+| This repository | 23,305 measurements extracted from the papers (12,172 battery, 11,133 material property), and 28 calculators | the repository's licence |
 | [Europe PMC](https://europepmc.org) | open-access full text for 1,168 of those papers, read for measurements and not shipped | the publishers' open-access licences |
 
 All of it is open and checkable. Nothing is paid for, and nothing is behind a
@@ -292,7 +294,9 @@ so a reader can go and disagree with it.
 | Load | `load_papers.py` | CSV into SQLite, matched on the work id |
 | Full text | `fetch_text.py` | Downloads, extracts and **deletes** PDFs for papers whose licence permits it |
 | Extract | `extract_evidence.py` | Reads battery performance figures out of sentences |
-| Extract | `extract_properties.py` | Reads the twelve material-property families out of the same sentences (`properties.py` holds the units and bounds) |
+| Extract | `extract_properties.py` | Reads the material-property families out of the same sentences (`properties.py` holds the units and bounds) |
+| Label | `label_forms.py` | Records what shape each measured sample was in — sheet, film, foam, composite. **Run it after either extractor**: they replace their rows, and the rows they write carry no form, which takes away the split between a sheet and a foam |
+| Re-check | `recheck_guards.py` | Applies guards written since a row was made to the quote stored with it, and deletes what they refuse. No value is ever changed |
 | Check | `plausibility.py` | Physical bounds, internal arithmetic, group outliers, unit sanity |
 | Index | `build_index.py` | 500-word chunks with 50-word overlap, FTS5 |
 | Search | `search.py` | BM25 with domain synonym expansion. No AI in this file |

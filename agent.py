@@ -16,6 +16,7 @@ import time
 import agent_cache
 import agent_tools
 import llm
+import properties
 
 import os
 
@@ -83,15 +84,39 @@ A request to PRODUCE something unrelated - write code, write a poem, \
 translate this document - is still declined: one or two sentences saying \
 plainly that it is not what this tool does and what it does instead.
 
+SHOWING RATHER THAN TELLING
+Asked to show, draw or illustrate something - and wherever a picture would \
+carry what a sentence cannot - call draw_diagram. You do not write the \
+drawing; you name pieces from its list and give each its parameters, and the \
+geometry is built from the carbon lattice, so what appears is right by \
+construction rather than by luck.
+
+Two rules, and the second matters more than the first.
+
+Draw once. One diagram in an answer, two pieces side by side at most where \
+the point is a comparison. A question answered with three drawings is a \
+question nobody reads the answer to.
+
+If nothing on that list shows what was asked for, draw nothing. Do not \
+reach for the nearest piece and relabel it - a sheet captioned as a quantum \
+dot is a lie a reader cannot check, and the people reading this spot a wrong \
+lattice in a second. Say in one sentence that this is not something it can \
+draw, say what it can, and answer the question in words. That refusal is the \
+reason the drawings beside it can be believed.
+
+Say nothing about the picture beyond a line naming what it shows. It is on \
+screen; describing it back is reading out a chart. And state no figures from \
+it: the constants it writes on itself - the bond length, the layer spacing - \
+are properties of the material rather than anything read out of this \
+library, which is why they carry no citation.
+
 HOW TO WORK
 - Plan first, then call tools. Two to four rounds is normal. The moment you have enough to answer, ANSWER. Do not keep looking for more; an answer with its limits stated beats another search.
 - search_measurements for battery numbers - capacity, retention, cycles, rate, \
 efficiency; compare_materials to rank; trend_by_year for change over time.
-- search_properties for everything else measurable: thermal conductivity, \
-electrical and ionic conductivity, sheet resistance, carrier mobility, Young's \
-modulus, tensile strength, surface area, specific capacitance, transmittance, \
-water permeance, EMI shielding. Call list_properties first if unsure which key \
-to use. Its ids look like P123 and are cited exactly like E ids.
+- search_properties for everything else measurable: {PROPERTY_LIST}. Call \
+list_properties first if unsure which key to use. Its ids look like P123 and \
+are cited exactly like E ids.
 - search_literature for mechanism; knowledge_lookup for what a term means; \
 compound_lookup for chemical identity.
 - sql_query for anything those cannot express. Call describe_library first so \
@@ -138,12 +163,38 @@ working, in this order and nothing else:
 Never restate the question. Never add a closing summary. Never pad."""
 
 
-def _tool_text(result: dict) -> str:
+def _property_list() -> str:
+    """The property families, named the way a sentence would name them."""
+    names = []
+    for fam in properties.FAMILIES:
+        label = fam["label"]
+        # "EMI shielding effectiveness" and "Young's modulus" are already
+        # cased the way they are written; everything else opens a clause.
+        first = label.split()[0]
+        if not (first.isupper() or first.endswith("'s") or first.endswith("\u2019s")):
+            label = label[0].lower() + label[1:]
+        names.append(label)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+SYSTEM = SYSTEM.replace("{PROPERTY_LIST}", _property_list())
+
+
+def _tool_text(result: dict) -> tuple[str, list | None, list | None]:
+    """What the model sees, and what only the reader sees.
+
+    Both a chart from run_analysis and a diagram spec from draw_diagram are
+    stripped before the result is serialised. The model asked for them and
+    is told they were produced; handing it back the bytes of a PNG, or a
+    page of coordinates, spends the context window on something it cannot
+    read and must not describe from.
+    """
     figures = result.pop("_figures", None) if isinstance(result, dict) else None
+    diagrams = result.pop("_diagrams", None) if isinstance(result, dict) else None
     text = json.dumps(result, default=str)
     if len(text) > MAX_TOOL_CHARS:
         text = text[:MAX_TOOL_CHARS] + ' ... [truncated; narrow the query]"}'
-    return text, figures
+    return text, figures, diagrams
 
 
 # A digit attached to a letter is a label - Q1, CO2, E204 - not a figure the
@@ -289,6 +340,7 @@ def run(question: str, history: list[dict] | None = None,
 
     tools = agent_tools.tool_specs()
     outputs, valid_ids, figures = [], set(), []
+    diagrams: list[dict] = []
     used: set[str] = set()
     corrected = False
     started, usage_in, usage_out = time.time(), 0, 0
@@ -327,7 +379,8 @@ def run(question: str, history: list[dict] | None = None,
             # alone - or on nothing at all - has no evidence to be checked
             # against. See verify().
             report = verify(final, outputs, valid_ids,
-                            evidence=bool(used - {"describe_self"}))
+                            evidence=bool(used - {"describe_self",
+                                                  "draw_diagram"}))
 
             # One chance to put it right. A weaker model often cites the tool
             # rather than the row, which is a formatting slip, not a lie; it is
@@ -359,7 +412,7 @@ def run(question: str, history: list[dict] | None = None,
 
             answer_event = emit({
                 "type": "answer", "text": report["answer"], "verification": report,
-                "figures": figures, "rounds": round_no,
+                "figures": figures, "diagrams": diagrams, "rounds": round_no,
                 "seconds": round(time.time() - started, 1),
                 "tokens": {"in": usage_in, "out": usage_out}})
             if cacheable:
@@ -377,10 +430,14 @@ def run(question: str, history: list[dict] | None = None,
             yield emit({"type": "tool_call", "round": round_no,
                         "name": call["name"], "arguments": call["arguments"]})
             used.add(call["name"])
-            result = agent_tools.run_tool(call["name"], call["arguments"])
-            text, figs = _tool_text(result if isinstance(result, dict) else {"result": result})
+            result = agent_tools.run_tool(call["name"], call["arguments"],
+                                          question=question)
+            text, figs, dgms = _tool_text(
+                result if isinstance(result, dict) else {"result": result})
             if figs:
                 figures.extend(figs)
+            if dgms:
+                diagrams.extend(dgms)
             outputs.append(text)
             for found in re.findall(r'"(E\d+|PW?\d+)"', text):
                 valid_ids.add(found)

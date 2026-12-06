@@ -347,6 +347,68 @@ PAIRED_BEFORE = re.compile(r"\band\b", re.I)
 PAIRED_BEFORE_REACH = 70
 
 
+# The far end of a stated range is not a result either, and the existing pair
+# guard only catches the near one. "linear domain 0.5-1.4 uM, limit of
+# detection of 0.051 uM" put 1.4 uM forward as the detection limit, because
+# the range's top sits as close to the words "limit of detection" as the real
+# figure does. A number and a dash, or a number and the word "to", in the few
+# characters before a figure means the figure closes a range somebody stated.
+# "a detection limit of up to 0.033 mM" is deliberately safe: "up to" carries
+# no digits, so nothing here fires on it.
+RANGE_BEFORE = re.compile(
+    r"\d[\d.,]*\s*(?:\u2013|\u2014|\u2212|-|to)\s*(?:[~\u2248]\s*)?$", re.I)
+RANGE_LOOKBACK = 24
+
+# A span and a change are written the same way and mean opposite things. "the
+# surface area increased from 115.2 to 367.2 m2/g" ends on the result the
+# paper is reporting; "a bandgap of 0.3-2.0 eV" ends on nothing but the top of
+# a span. A verb of change before the range is what tells them apart, and the
+# far end of a change has been read as the answer here from the beginning.
+IMPROVED = re.compile(
+    r"\b(?:increas|improv|enhanc|rais|ris|rose|grew|grow|boost|climb|jump|"
+    r"reach|went|go(?:es)?|drop|fell|fall|declin|decreas|reduc|lower)\w*\b",
+    re.I)
+IMPROVED_REACH = 110
+
+
+def closes_a_range(sentence: str, figure) -> bool:
+    """True when the figure is the far end of a span somebody stated.
+
+    The far end of a *change* is not one of these: that is the figure the
+    paper achieved, and two tests have pinned it since the extractor was
+    written.
+    """
+    if not figure:
+        return False
+    at = sentence.find(str(figure))
+    if at < 0:
+        return False
+    before = sentence[max(0, at - RANGE_LOOKBACK):at]
+    if not RANGE_BEFORE.search(before):
+        return False
+    return not IMPROVED.search(sentence[max(0, at - IMPROVED_REACH):at])
+
+
+# Papers write the minus sign of an exponent as an en dash, and some drop the
+# multiplication sign with it: "10-3 S cm-1" is a thousandth of a siemens per
+# centimetre. The number pattern cannot see the 10, so it reads the exponent
+# as the whole value and stores three - a thousand times out, and nine orders
+# out for "10-7 S cm-1". There is no safe reading of this shape, so it yields
+# nothing.
+SPLIT_EXPONENT = re.compile(
+    r"(?:^|[\s(<>~\u2248=])10\s*(?:\u2013|\u2014|\u2212|-)\s*$")
+
+
+def split_exponent(sentence: str, figure) -> bool:
+    """True when the figure is an exponent the pattern read as a mantissa."""
+    if not figure:
+        return False
+    at = sentence.find(str(figure))
+    if at < 0:
+        return False
+    return bool(SPLIT_EXPONENT.search(sentence[max(0, at - 8):at]))
+
+
 def one_of_a_pair(sentence: str, figure) -> bool:
     """True when the figure is the first of a listed pair."""
     if not figure:

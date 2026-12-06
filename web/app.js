@@ -18,11 +18,38 @@ const NR = '<span class="nr">not reported</span>';
    whole column to the median's precision printed the minimum as "0", which
    reads as "none" rather than "very small", so each figure keeps three
    significant digits of its own. */
-const sig = (v, figs = 3) => {
+const SUP = { "-": "\u207b", 0: "\u2070", 1: "\u00b9", 2: "\u00b2",
+              3: "\u00b3", 4: "\u2074", 5: "\u2075", 6: "\u2076",
+              7: "\u2077", 8: "\u2078", 9: "\u2079" };
+
+/* Outside this window a decimal stops being readable in both directions at
+   once. The cap of six places above rounded 1e-7 to "0.000000", which
+   toLocaleString then printed as "0" - the very thing the note above says
+   this function exists to prevent, and a detection limit of zero is not a
+   result. At the other end a detectivity came out as
+   "100,000,000,000,000,000 Jones", eighteen digits in the middle of a
+   sentence. Jones is a unit nobody writes without an exponent, and neither
+   is a picosecond response in seconds, so for those an exponent is not a
+   fallback - it is the way the quantity is written.
+
+   `spoken` because this same string is read out loud. A superscript is what
+   a reader expects and what a speech engine garbles, so the listener gets
+   the words instead. */
+const sci = (n, mag, figs, spoken) => {
+  const mant = Number((n / Math.pow(10, mag)).toPrecision(figs));
+  const power = spoken
+    ? "ten to the power " + (mag < 0 ? "minus " + Math.abs(mag) : mag)
+    : "10" + String(mag).split("").map((c) => SUP[c]).join("");
+  if (mant === 1) return power;
+  return mant + (spoken ? " times " : " \u00d7 ") + power;
+};
+
+const sig = (v, figs = 3, spoken = false) => {
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
   if (n === 0) return "0";
   const mag = Math.floor(Math.log10(Math.abs(n)));
+  if (mag >= 6 || mag <= -5) return sci(n, mag, figs, spoken);
   const places = Math.max(0, Math.min(6, figs - 1 - mag));
   return n.toLocaleString("en-GB", { maximumFractionDigits: places,
                                      minimumFractionDigits: 0 });
@@ -2253,10 +2280,21 @@ function matchProperty(low) {
   const fams = DATA.property_families || [];
   let best = null;
   for (const f of fams) {
-    for (const a of f.aliases) {
-      const at = low.indexOf(a);
-      // Longest alias wins: "ionic conductivity" must beat "conductivity".
-      if (at >= 0 && (!best || a.length > best.len)) best = { fam: f, len: a.length };
+    /* How many of the family's own words the question used, then the longest.
+       The same rule the server applies, and it has to be: an answer the
+       interface builds and an answer the server builds have to be about the
+       same property. Length alone cannot read "the detection limit for gas
+       sensing" - both detection families carry that long shared phrase, and
+       the word that settles it, "gas sensing", is the shorter one. The words
+       a question may use are not the words a sentence must contain, so this
+       reads asked_by and the extractor reads aliases. */
+    const words = (f.asked_by && f.asked_by.length) ? f.asked_by : f.aliases;
+    const hit = words.filter((a) => low.indexOf(a) >= 0);
+    if (!hit.length) continue;
+    const rank = [hit.length, Math.max.apply(null, hit.map((a) => a.length))];
+    if (!best || rank[0] > best.rank[0]
+        || (rank[0] === best.rank[0] && rank[1] > best.rank[1])) {
+      best = { fam: f, rank: rank };
     }
   }
   return best ? best.fam : null;
@@ -2469,7 +2507,8 @@ function libraryAnswer(question) {
      a measurement question, whatever shape the sentence takes.
    *
      wantsNumber above knows only the seven battery metrics, and the library
-     keeps most of its measurements under the twelve property families - so
+     keeps most of its measurements under the property families in
+     properties.py - so
      naming one of those did not count as asking for a number, and a strong
      reference entry won instead. "Young's modulus of graphene" was answered
      with the definition of Young's modulus, over 155 measurements of it.
@@ -5028,7 +5067,7 @@ function agentRefs(text) {
  *
  * Every suggestion is checked the same way it is everywhere else, and the
  * drawing appears only where one has been written for the subject. */
-function agentExtras(question) {
+function agentExtras(question, drewItsOwn) {
   if (!window.Followups && !window.Diagrams) return "";
   let basis = { kind: "agent", question };
   try {
@@ -5038,7 +5077,10 @@ function agentExtras(question) {
 
   let html = "";
   diagramPlaced = false;
-  const picture = window.Diagrams && Diagrams.pick(question);
+  const picture = !drewItsOwn && window.Diagrams && Diagrams.pick(question);
+  // Something is on screen either way, which is what the suggestions below
+  // read to decide whether to offer "show me what that looks like".
+  if (drewItsOwn) diagramPlaced = true;
   if (picture) {
     html += `<div class="card"><h3>What that looks like</h3>`
       + diagramHole(picture, basis.byForm && basis.byForm.length >= 2
@@ -5195,6 +5237,7 @@ async function askAgent(question, opts = {}) {
     live_search: "Fetching new work from OpenAlex",
     extract_from_text: "Reading the text you gave it",
     run_analysis: "Running its own analysis",
+    draw_diagram: "Drawing what that looks like",
   };
   const out = turn.querySelector(".out");
   const figures = [];
@@ -5293,7 +5336,11 @@ async function askAgent(question, opts = {}) {
              loud ends with one of these and the list is built here. Said
              first, it read out whatever had been suggested after the
              previous question. */
-          const extras = agentExtras(question);
+          /* The agent composed a drawing of its own, so the stored one is
+             not offered as well: two pictures of the same thing under one
+             answer reads as padding, and the second one is the one nobody
+             asked for. */
+          const extras = agentExtras(question, (ev.diagrams || []).length > 0);
           voiceAfterAnswer(spokenAgentAnswer(ev.text));
           if (stage) { stage.classList.add("settled");
             setTimeout(() => stage.remove(), 700); }
@@ -5310,6 +5357,13 @@ async function askAgent(question, opts = {}) {
             + (ev.figures || []).map((f) =>
                 `<div class="figwrap"><img alt="Chart produced by the analysis"
                   src="data:image/png;base64,${f.png_base64}"></div>`).join("")
+            /* A hole per diagram, filled below once the markup is in the
+               document: the drawings size themselves to the width they are
+               given, and a host that is not on the page yet has no width.
+               The same reason every chart in this application is a slot
+               rather than a string. */
+            + (ev.diagrams || []).map((_, i) =>
+                `<div class="dgmhole" data-dgm="${i}"></div>`).join("")
             + agentSources(refs)
             // Before the footer, not after it: the drawing and the questions
             // are part of the answer, and "3 steps, 4s" ends it.
@@ -5330,6 +5384,16 @@ async function askAgent(question, opts = {}) {
           turn.querySelector(".sdot").classList.remove("live");
           turn.querySelector(".steps").open = false;
           drawSpreads(out);
+          /* Drawn from the spec the agent composed, by the same code the
+             rules side uses. Nothing here is generated at the time of
+             asking: the agent named pieces and gave them parameters, and a
+             piece it named that does not exist drew nothing on purpose. */
+          for (const hole of out.querySelectorAll("[data-dgm]")) {
+            const spec = (ev.diagrams || [])[Number(hole.dataset.dgm)];
+            const drew = spec && window.Primitives
+              && Primitives.compose(hole, spec);
+            if (!drew) hole.remove();
+          }
           animateBlocks(out);
           out.querySelector("[data-save]")?.addEventListener("click", (e) => {
             saveNote(question, out.innerText.slice(0, 900), refs.items.length);
