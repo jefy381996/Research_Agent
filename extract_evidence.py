@@ -371,6 +371,26 @@ IMPROVED = re.compile(
 IMPROVED_REACH = 110
 
 
+# A span is as often written with "and" as with a dash, and then the figure at
+# its top is the one the pattern reaches. "The linear concentration range was
+# between 1.0 and 800.0 uM and limit of detection was calculated to be 0.3 uM"
+# stored 800 as a detection limit - the largest this library held for one - and
+# "ranging between 400 and 5000 W/(m K)", quoted from somebody else's paper,
+# stood as a measured thermal conductivity. Twenty-five rows across nine
+# families were the top of a span written this way and every one was read by
+# hand: all twenty-five were wrong, which is why this needs no exception.
+# "between" or "from" has to open it, so an ordinary pair - "detection limits
+# of 2.0 and 2.5 nmol/L" - is left to the pair guard, and a "from ... to"
+# remains the business of RANGE_BEFORE above.
+SPAN_WITH_AND = re.compile(
+    r"(?:between|from)\s+\d[\d.,]*(?:\s*[x\u00d7]\s*10\s*-?\s*\d+)?"
+    r"[^.;]{0,16}?\s*\band\s*(?:[~\u2248]\s*)?$", re.I)
+# Longer than RANGE_LOOKBACK because the opening word, the first figure and
+# its unit all sit in front of the "and": "between 7.5 and", but also
+# "ranging between 400 and" and "between 0.86 and".
+SPAN_LOOKBACK = 56
+
+
 def closes_a_range(sentence: str, figure) -> bool:
     """True when the figure is the far end of a span somebody stated.
 
@@ -384,7 +404,8 @@ def closes_a_range(sentence: str, figure) -> bool:
     if at < 0:
         return False
     before = sentence[max(0, at - RANGE_LOOKBACK):at]
-    if not RANGE_BEFORE.search(before):
+    if not (RANGE_BEFORE.search(before)
+            or SPAN_WITH_AND.search(sentence[max(0, at - SPAN_LOOKBACK):at])):
         return False
     return not IMPROVED.search(sentence[max(0, at - IMPROVED_REACH):at])
 
@@ -409,6 +430,38 @@ def split_exponent(sentence: str, figure) -> bool:
     return bool(SPLIT_EXPONENT.search(sentence[max(0, at - 8):at]))
 
 
+# Measured, and left alone. Removing this guard from the property extractor
+# adds 320 rows to the abstracts harvest and loses 14. Thirty of the added
+# rows were read against their sentences: about seven in ten were right and
+# three in ten were not, which is well below the 95% the answer path runs at,
+# so the guard earns its place as it stands.
+#
+# The split is not random, which is what makes it tempting. The right ones
+# list several properties and then one figure for each - "the response time
+# and recovery time of the UV PD were 32.6 s and 34 s", "photoresponsivity
+# and detectivity values of 42 AW-1 and 2.2 x 10 12 Jones" - where position
+# says which figure is which. The wrong ones list one property and several
+# materials - "the BET surface areas of ED-TN and BD-TN were calculated as
+# 836 and 940 m2 g-1", "the optical bandgap for GOZ-7 and GOZ-10 were 2.8 eV
+# and 2.7 eV" - where nothing in the sentence says which material this paper
+# is about. One row stored a machine-learning error bar as a band gap: "an R2
+# >90% and root-mean-square error of ~0.24 eV and 0.27 eV".
+#
+# Three rules were written to tell those apart and each one broke a case the
+# tests already pin:
+#   Pair the halves when they carry the same unit. That is exactly the
+#   ambiguous shape - "~59 MPa and ~68 MPa" for two different composites.
+#   Refuse when they carry the same unit, pair when they differ. Then
+#   "modulus and ultimate strength ... 17 GPa and 250 MPa" stores the
+#   modulus as the strength, because GPa and MPa are both read by the
+#   strength family.
+#   Pair by position, counting the properties named. A listed item is often
+#   a quantity the library does not have a family for - "recovery time",
+#   "elongation at break" - so the counts do not line up, and counting the
+#   "and"s instead cannot tell two properties from two materials.
+# Telling a listed property from a listed material needs the sentence parsed,
+# not patterned. Until something reads it, the whole pair is refused: a row
+# that is lost can be looked up, and a row that is wrong is quoted.
 def one_of_a_pair(sentence: str, figure) -> bool:
     """True when the figure is the first of a listed pair."""
     if not figure:
@@ -440,6 +493,25 @@ OWNERSHIP = re.compile(
 # bound on ten to the minus nine, but the figure the pattern reaches is the
 # exponent's 9, with "10 -" sitting in between. So the guard is allowed to
 # look past a short run of digits, spaces and minus signs.
+# The mirror of this - ">X", "exceeding X", "higher than X" - was measured and
+# not written. 292 rows carry one, and reading them showed about half are the
+# figure a reader would want anyway: "a transmittance >90% in the entire
+# visible spectrum" and "tensile strength >150 MPa even at 50 wt% EGF" are
+# this paper's own material, reported conservatively, and a bigger-is-better
+# property quoted as a floor is still that paper's result. The other half are
+# not measurements at all, and they divide into two shapes - a requirement
+# ("the SE of shielding materials for commercial applications is required to
+# be higher than 20 dB", "the membranes used should be more than 0.1 S/cm")
+# and a remark about other people's work ("bandgaps synthesised so far are
+# relatively large, well above 1 eV"). A guard aimed at just those two shapes
+# was written and tried: it found 17 rows, of which 11 were wrong and 4 were
+# real measurements it would have deleted - "the conductivity at the
+# percolation threshold is 1.81 x 10 -6 S/m" among them, caught on the word
+# "threshold". Seventeen rows at that precision is not worth a guard tuned on
+# seventeen examples, which is how the first three rounds of guards in this
+# file were written and why they did not move the error rate. Left for a
+# reader, which is what judge_rows.py is for: its rules already name a
+# requirement and a target as grounds to refuse.
 A_BOUND = re.compile(r"(?:<|\u2264|\bless\s+than|\bbelow|\bunder|\bno\s+more\s+than)"
                      r"\s*[~\u2248(]{0,2}[\d\s.,\u2212-]{0,10}$", re.I)
 BOUND_LOOKBACK = 24

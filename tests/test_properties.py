@@ -428,8 +428,16 @@ class TestTheFarEndOfARange(unittest.TestCase):
         shapes = [
             ("a sheet resistance of 147 \u00b1 5 \u03a9 sq -1 , a thickness of 43 \u00b5m",
              "147 \u00b1 5 \u03a9 sq"),
-            ("EC ranging from 12.5 to 2.65 S cm -1 , and R s lay between "
-             "13.98 and 2.08 \u03a9 sq -1", "2.08 \u03a9 sq"),
+            # This case is narrowed deliberately. The sentence it came from
+            # read "R s lay between 13.98 and 2.08 ohm sq -1", which carries
+            # the exponent this test is about and, incidentally, a span
+            # written with "and" - and a span's far end is refused now, by
+            # measurement: twenty-five rows in the library were the top of
+            # one and all twenty-five were wrong. What the case is here to
+            # pin is that "ohm sq -1" beside a figure is not a range, so the
+            # exponent is kept and the span is not.
+            ("EC ranging from 12.5 to 2.65 S cm -1 , and R s was "
+             "2.08 \u03a9 sq -1", "2.08 \u03a9 sq"),
             ("thermal conductivity of 0.681 W m -1 K -1 at 300 K",
              "0.681 W m -1 K -1"),
             ("surface area of 1143 m 2 g -1 and a pore volume",
@@ -445,6 +453,47 @@ class TestTheFarEndOfARange(unittest.TestCase):
         for sentence, figure in shapes:
             self.assertFalse(closes_a_range(sentence, figure), figure)
             self.assertFalse(split_exponent(sentence, figure), figure)
+
+    def test_a_span_written_with_and_does_not_yield_its_top(self):
+        """A span is as often written "between X and Y" as "X to Y", and the
+        figure the pattern reaches is the top of it. Twenty-five rows in the
+        library were one of these and every one was read by hand: all were
+        wrong. Among them "the linear concentration range was between 1.0 and
+        800.0 uM and limit of detection was calculated to be 0.3 uM", which
+        stood as the largest detection limit this library held."""
+        for sentence, key in (
+            ("This electrode worked linearly within the concentration range "
+             "between 5 and 25 \u03bcM with an LOD value of 2.25 \u03bcM.",
+             "detection_limit_solution"),
+            ("The linear concentration range was between 1.0 and 800.0 \u03bcM "
+             "and limit of detection was calculated to be 0.3 \u03bcM.",
+             "detection_limit_solution"),
+            ("The splitting tensile strength of the RS-UHPC ranged between "
+             "13.37 and 17.32 MPa.", "tensile_strength"),
+            ("The obtained material exhibits an exceptionally low sheet "
+             "resistance between 7.5 and 10 ohm sq-1.", "sheet_resistance"),
+            ("The bandgap of lead sulfide quantum dots was size-tuned "
+             "between 0.86 and 1.39 eV.", "band_gap"),
+            ("The very different thermal conductivity of the GNPs (ranging "
+             "between 400 and 5000 W/(m\u00b7K)) and the graphite.",
+             "thermal_conductivity"),
+        ):
+            self.assertNotIn(key, one(sentence), sentence)
+
+    def test_an_ordinary_pair_is_left_to_the_pair_guard(self):
+        """"between" or "from" has to open the span, so a listed pair is
+        untouched by it: "detection limits of 2.0 and 2.5 nmol/L" is two
+        figures, not a range, and is refused for its own reason."""
+        from extract_evidence import closes_a_range
+        for sentence, figure in (
+            ("low detection limits of 2.0 and 2.5 nmol/L, respectively",
+             "2.5 nmol/L"),
+            ("the modulus and ultimate strength are as high as 17 GPa and "
+             "250 MPa", "250 MPa"),
+            ("surface area of 1143 m 2 g -1 and a pore volume",
+             "1143 m 2 g -1"),
+        ):
+            self.assertFalse(closes_a_range(sentence, figure), figure)
 
     def test_a_span_is_not_a_change(self):
         """Both are written "X to Y". A verb of change before it means Y is
@@ -550,6 +599,63 @@ class TestTheNewFamilies(unittest.TestCase):
                     f"many things, so it must require its own name")
 
 
+class TestTheWayTheUnitWasWritten(unittest.TestCase):
+    """A measurement the library already understood, spelled the way a
+    different journal spells it. Each shape below was counted in the corpus
+    before it was added, and each was passed over in silence until then:
+    nothing warns you that a unit went unread, because an unread unit looks
+    exactly like a paper that reported nothing."""
+
+    MOLAR = [
+        # (sentence, expected value in uM)
+        ("The calibration gave a detection limit of 0.006 \u03bcmol L -1.", 0.006),
+        ("A low detection limit of 4.95 nmol\u00b7L \u22121 was achieved.", 0.00495),
+        ("The low detection limit could reach 94.87 nmol/L.", 0.09487),
+        ("The sensor presented a detection limit of 0.016 mmol L\u22121.", 16.0),
+        ("A limit of detection of 25 pmol/L was obtained.", 2.5e-5),
+    ]
+
+    def test_a_molarity_written_as_an_amount_per_litre(self):
+        for sentence, want in self.MOLAR:
+            got = one(sentence)
+            self.assertIn("detection_limit_solution", got, sentence)
+            self.assertAlmostEqual(got["detection_limit_solution"]["value"],
+                                   want, places=9, msg=sentence)
+
+    def test_the_short_spelling_is_unchanged(self):
+        """The capital-M patterns are tried first, so a sentence carrying
+        both forms is read exactly as it was before these were added."""
+        got = one("The sensor exhibited a detection limit of 0.04 \u03bcM "
+                  "for synephrine.")
+        self.assertAlmostEqual(got["detection_limit_solution"]["value"], 0.04)
+
+    def test_a_reagent_concentration_is_still_not_a_detection_limit(self):
+        """The whole reason this family requires its own name. Adding four
+        more ways to write a molarity widens what could be mistaken for a
+        detection limit, so the sentences that must stay empty are pinned
+        here next to the ones that must now be read."""
+        for text in (
+            "The electrolyte was 1 mol/L LiPF6 in EC/DEC.",
+            "Samples were incubated with 1.5 mmol L-1 TMB for 20 min.",
+            "Salinity was adjusted to 200 mmol/L NaCl.",
+        ):
+            self.assertNotIn("detection_limit_solution", one(text), text)
+
+    def test_a_permeance_with_its_factors_the_other_way_round(self):
+        """L m-2 h-1 bar-1 and L h-1 m-2 bar-1 are one unit. Only the first
+        was read, and the hour-first spelling is about as common."""
+        for sentence, want in (
+            ("The membrane showed a water permeance of 670 L m-2 h-1 bar-1.",
+             670.0),
+            ("The water permeability attains 5762.92 L h\u22121 m\u22122 bar\u22121.",
+             5762.92),
+        ):
+            got = one(sentence)
+            self.assertIn("water_permeance", got, sentence)
+            self.assertAlmostEqual(got["water_permeance"]["value"], want,
+                                   places=4, msg=sentence)
+
+
 class TestWhichFamilyAQuestionAsksFor(unittest.TestCase):
     """Routing is not extraction. A family can be asked for by words it would
     never be extracted on, and two families can share every extraction alias.
@@ -599,11 +705,32 @@ class TestWhichFamilyAQuestionAsksFor(unittest.TestCase):
             "detection_limit_gas")
 
     def test_no_family_is_unreachable(self):
+        """Asserting a question reaches *something* is not enough: it has to
+        reach the family it was built from. This asserted only that the match
+        was not None, and so passed while the solution-phase detection limit
+        answered every question about itself with the gas-phase one."""
         import answer
         for fam in P.FAMILIES:
             word = sorted(fam.get("asked_by") or fam["aliases"], key=len)[-1]
             fam2 = answer._match_property(f"what is the {word} of graphene")
             self.assertIsNotNone(fam2, fam["key"])
+            self.assertEqual(fam2["key"], fam["key"],
+                             f"{fam['key']} asked for by its own longest "
+                             f"word {word!r} answers as {fam2['key']}")
+
+    def test_every_family_answers_to_its_own_label(self):
+        """The label is not decoration. It is what the interface offers as a
+        suggestion and what the agent is told it can answer, so a family that
+        does not route from its own label is a question the app shows you and
+        then answers with something else. Two families sharing an alias is
+        enough to cause it: the phase, which was the whole difference between
+        the two detection limits, was in neither family's asked_by."""
+        import answer
+        for fam in P.FAMILIES:
+            question = f"what is the {fam['label'].lower()} of graphene"
+            got = answer._match_property(question)
+            self.assertIsNotNone(got, question)
+            self.assertEqual(got["key"], fam["key"], question)
 
 
 class TestWhatTheAgentIsToldItHas(unittest.TestCase):
