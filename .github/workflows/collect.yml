@@ -109,6 +109,7 @@ jobs:
           node tests/ranges.js http://127.0.0.1:8099/
           node tests/spread.js http://127.0.0.1:8099/
           node tests/diagrams.js http://127.0.0.1:8099/
+          node tests/solids.js http://127.0.0.1:8099/
           node tests/handoff_ui.js http://127.0.0.1:8099/
           node tests/mydata_ui.js http://127.0.0.1:8099/
           node tests/voice_ui.js http://127.0.0.1:8099/

@@ -214,6 +214,11 @@ FAMILIES = [
         "low": 0.001, "high": 1_000_000,
         "patterns": [
             (NUM + r"\s*L\s*m" + E2 + r"\s*h" + E1 + r"\s*bar" + E1, 1.0),
+            # The same unit with its factors in the order the paper happened
+            # to write them. "1112 L h-1 m-2 bar-1" is the permeance the first
+            # pattern reads only as "L m-2 h-1 bar-1", and the hour and the
+            # square metre are written either way round about equally often.
+            (NUM + r"\s*L\s*h" + E1 + r"\s*m" + E2 + r"\s*bar" + E1, 1.0),
             (NUM + r"\s*L" + PER + r"\(?\s*m\s*2\s*h\s*bar\s*\)?", 1.0),
             (NUM + r"\s*LMH" + PER + r"bar", 1.0),
         ],
@@ -370,7 +375,14 @@ FAMILIES = [
         ],
         "asked_by": ["detection limit", "limit of detection", "lod", "ppb", "ppm",
                      "gas sensing", "gas sensor", "detect gas",
-                     "sense gas", "gas detection"],
+                     "sense gas", "gas detection",
+                     # The words this family's own label uses. A family that
+                     # cannot be reached by its own name is not reachable at
+                     # all: the interface offers the label as a suggestion and
+                     # the agent is handed the label as the thing it answers.
+                     # This one landed right, but only because a tie on
+                     # "detection limit" goes to the family listed first.
+                     "gas-phase", "gas phase"],
         "needs_alias": True,
     },
     {
@@ -388,11 +400,30 @@ FAMILIES = [
             (NUM + r"\s*(?-i:nM)(?![a-z])", 0.001),
             (NUM + r"\s*(?:\u00b5|\u03bc|u)(?-i:M)(?![a-z])", 1.0),
             (NUM + r"\s*(?-i:mM)(?![a-z])", 1000.0),
+            # A large part of the sensing literature writes a molarity as an
+            # amount of substance per litre, and 103 abstracts said it that
+            # way and were passed over: "a detection limit of 0.006 umol L-1"
+            # is the same figure as "0.006 uM". The capital-M forms stay
+            # first, so a sentence carrying both is read as it was before.
+            # These are safe to spell case-insensitively, which the bare M
+            # forms are not, because "mol" cannot be mistaken for a metre.
+            (NUM + r"\s*pmol" + PER + r"L" + E1, 1e-6),
+            (NUM + r"\s*nmol" + PER + r"L" + E1, 0.001),
+            (NUM + r"\s*(?:\u00b5|\u03bc|u)mol" + PER + r"L" + E1, 1.0),
+            (NUM + r"\s*mmol" + PER + r"L" + E1, 1000.0),
         ],
         "asked_by": ["detection limit", "limit of detection", "lod", "nanomolar",
                      "micromolar", "picomolar", "in solution",
                      "electrochemical sensing", "biosensor",
-                     "aptasensor", "detect dopamine", "detect glucose"],
+                     "aptasensor", "detect dopamine", "detect glucose",
+                     # Its label was the one question it could not answer.
+                     # "What is the solution-phase detection limit of
+                     # graphene?" was answered with the gas-phase figure,
+                     # because the only word the two families share is
+                     # "detection limit" and a tie goes to the first listed -
+                     # so the phase, which is the whole difference between
+                     # them, counted for nothing.
+                     "solution-phase", "solution phase"],
         "needs_alias": True,
     },
 ]

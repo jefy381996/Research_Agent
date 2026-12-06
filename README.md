@@ -6,14 +6,14 @@ toxicity and production. It answers from stored data and nothing else:
 reference entries for the fundamentals, measurements pulled out of published
 papers, and calculators you can audit.
 
-**285 reference entries · 23,305 measurements · 104,649 papers · 34 compounds ·
+**285 reference entries · 23,377 measurements · 104,649 papers · 34 compounds ·
 28 calculators.** The measurements come in two halves: 12,172 battery
 performance figures — capacity, retention, cycle life, rate, efficiency — and
-11,133 material properties across nineteen families, from thermal conductivity,
+11,205 material properties across nineteen families, from thermal conductivity,
 sheet resistance and Young's modulus to band gap and work function for
 semiconductors, photoresponsivity, detectivity and response time for
 photodetectors, and detection limits in gas and in solution for sensors.
-15,536 of them are verified; the rest carry a flag
+15,618 of them are verified; the rest carry a flag
 saying what is doubtful about them, and the answering engine serves verified
 rows only.
 
@@ -278,7 +278,7 @@ sending the link to anyone.
 | [OpenAlex](https://openalex.org) | 83,409 paper records, 2019 onward, 18,699 of them shipping with their abstract | CC0 |
 | [Wikipedia](https://en.wikipedia.org) | 285 reference entries across 19 categories, stored verbatim with a link to each original | CC BY-SA 4.0 |
 | [PubChem](https://pubchem.ncbi.nlm.nih.gov) | 34 compounds: formula, mass, structure | public domain |
-| This repository | 23,305 measurements extracted from the papers (12,172 battery, 11,133 material property), and 28 calculators | the repository's licence |
+| This repository | 23,377 measurements extracted from the papers (12,172 battery, 11,205 material property), and 28 calculators | the repository's licence |
 | [Europe PMC](https://europepmc.org) | open-access full text for 1,168 of those papers, read for measurements and not shipped | the publishers' open-access licences |
 
 All of it is open and checkable. Nothing is paid for, and nothing is behind a

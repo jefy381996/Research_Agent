@@ -99,6 +99,43 @@ jobs:
       - name: Read the measurements out of what arrived
         run: python extract_fulltext.py
 
+      # Re-read the abstracts with the patterns and guards as they stand
+      # tonight, rather than shipping last month's reading of them.
+      #
+      # This job used to pack and commit the library without this step, and
+      # every improvement to properties.py or to the guards was undone by the
+      # next night's commit over the top of it: a unit spelling learned on
+      # Tuesday was gone by Wednesday, because the table that got packed was
+      # the table this job inherited. main sat at 8,691 property rows while
+      # the work that took it past 11,000 had already been merged.
+      #
+      # The extractor deletes and rewrites only the abstract rows, which it
+      # can read again from the abstracts it has; identity is a hash of the
+      # content, so this updates rows rather than piling up new ones.
+      - name: Read the abstracts again with the current patterns
+        run: python extract_properties.py
+
+      # And re-judge the rows read out of paper bodies, which the step above
+      # does not touch. The quote is stored beside every row, so a guard
+      # written since can be applied without fetching a paper: this is what
+      # removes a figure like "10 -1 S/m" that was recorded as 1.0 S/m before
+      # the exponent guard existed.
+      #
+      # How many it removed is handed to the gate below, which would
+      # otherwise read a guard doing its job as the library losing rows.
+      - name: Re-judge the older rows against the current guards
+        id: guards
+        run: |
+          # pipefail, or tee's success hides a crash in the step that matters
+          set -euo pipefail
+          python recheck_guards.py --apply | tee /tmp/guards.log
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          text = open("/tmp/guards.log", encoding="utf-8").read()
+          m = re.search(r"^deleted (\d+)$", text, re.M)
+          print(f"deleted={m.group(1) if m else 0}")
+          PY
+
       # Two passes over what the night brought in, both of them vocabulary
       # tests that need no model key and so can run here every night.
       #
@@ -125,6 +162,7 @@ jobs:
         env:
           WAS_EVIDENCE: ${{ steps.before.outputs.evidence }}
           WAS_PROPERTIES: ${{ steps.before.outputs.properties }}
+          REFUSED_BY_GUARDS: ${{ steps.guards.outputs.deleted }}
         run: |
           # A run that ends with fewer measurements than it started with has
           # gone wrong, whatever it says in the log, and must not be packed
@@ -133,12 +171,19 @@ jobs:
           import os, sys, db
           c = db.connect()
           bad = False
+          # A row the guards threw out tonight is a row that should not have
+          # been made, so the floor moves down by exactly that many and by no
+          # more. Anything beyond it is still a loss and still stops the job.
+          refused = int(os.environ.get("REFUSED_BY_GUARDS") or 0)
           for t, key in (("evidence", "WAS_EVIDENCE"), ("properties", "WAS_PROPERTIES")):
               was = int(os.environ.get(key) or 0)
+              floor = was - refused if t == "properties" else was
               now = c.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-              print(f"  {t:12} {was:>8,} -> {now:>8,}  ({now - was:+,})")
-              if now < was:
-                  print(f"::error::{t} fell from {was} to {now}.")
+              note = f"  (guards refused {refused:,})" if t == "properties" and refused else ""
+              print(f"  {t:12} {was:>8,} -> {now:>8,}  ({now - was:+,}){note}")
+              if now < floor:
+                  print(f"::error::{t} fell from {was} to {now}, "
+                        f"which {refused} refused rows do not account for.")
                   bad = True
           sys.exit(1 if bad else 0)
           PY

@@ -42,6 +42,22 @@ spend the difference in 429 backoff. That is why verdicts are written as they
 arrive and a re-run skips what is judged: this is meant to be started, left,
 and started again.
 
+Asked whether it should be a source instead, the corpus answered no. Across
+the 56,884 abstracts there are 21,170 sentences that name a property and carry
+a digit, and the patterns read 7,949 of them - which looks like two thirds of
+the library going unread, and was the reason to point this at extraction. It
+is not. Of the 17,601 that yield nothing, 16,432 contain no figure the family
+could read: they are prose about a property, not a measurement of it, or a
+figure of some other quantity standing near its name. Only 1,169 hold a figure
+that was found and then refused, and reading thirty of those showed the
+refusals are mostly right - bounds, spans, controls and lists of materials.
+What was recoverable turned out to be units written another way, which is a
+pattern's job and is now done: 103 abstracts wrote a molarity as "umol L-1"
+and six wrote a permeance with the hour before the square metre. So the
+ceiling on reading-as-extraction is low hundreds of rows, against a measured
+cost of inventing some of them. That is the arithmetic, and it is why this
+asks about rows rather than making them.
+
 The model is a filter over text that is already here, never a source. It sees
 one row and the one sentence that row came from, and may answer only yes, no
 or unclear. It cannot introduce a number, change one, or reach a paper. The

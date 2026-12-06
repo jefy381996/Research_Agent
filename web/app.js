@@ -2689,6 +2689,9 @@ let refSeq = [];
    the citation sequence above it: an index in an attribute, a lookup after. */
 let spreadSeq = [];
 let askedToSee = null, diagramPlaced = false;
+/* The same, for a question that asked for the structure in three dimensions
+   rather than drawn flat. Null for every question that did not. */
+let askedToTurn = null;
 /* What the heading over that drawing says. "What that looks like" is right
    under an answer about a material and wrong under an answer about this
    tool, where there is no "that" on screen for it to refer to. */
@@ -2727,6 +2730,15 @@ function diagramHole(name, data, alone) {
   return hole("diagram", { name, data }, alone);
 }
 
+/* Same hole, for a structure asked for in three dimensions. It waits for the
+   document for the same reason every other drawing here does: it is built at
+   the width it is about to occupy, and a host off the page has none. */
+function solidHole(solid, params, alone) {
+  if (!solid || !window.Solids || !Solids.SOLIDS[solid]) return "";
+  diagramPlaced = true;
+  return hole("solid", { solid, params: params || {} }, alone);
+}
+
 /* Called once the markup is in the document, because the drawing is built at
    the width it is about to occupy. A distribution it refuses to draw - fewer
    than four values, or every paper reporting the same number - takes its card
@@ -2741,6 +2753,8 @@ function drawSpreads(root) {
       else if (want.kind === "diagram") {
         drew = window.Diagrams
           && Diagrams.draw(slot, want.stats.name, want.stats.data);
+      } else if (want.kind === "solid") {
+        drew = window.Solids && Solids.mount(slot, want.stats);
       } else if (want.kind === "ranges") {
         drew = window.Ranges && Ranges.draw(slot, want.stats);
       } else {
@@ -2748,7 +2762,79 @@ function drawSpreads(root) {
       }
     } catch (e) { drew = null; }
     if (!drew) (slot.dataset.spreadAlone ? slot.closest(".card") || slot : slot).remove();
+    else if (want && want.kind === "diagram") offerSolid(slot, want.stats.name,
+                                                         want.stats.data);
   }
+}
+
+/* ---- the offer to turn it by hand ---------------------------------------
+   A flat drawing answers the question. This asks, under it and in plain
+   words, whether the reader wants the same structure in three dimensions,
+   and only where there is one to show: a question about a process route or
+   a device stack has no lattice to turn, and the offer stays away rather
+   than opening an empty box.
+
+   It is a question, not an automatic reveal. The flat drawing is the one
+   that was asked for and it keeps the top of the answer; the solid costs a
+   few hundred nodes and a frame on every drag, and a reader who wanted a
+   number should not have to scroll past a spinning lattice to reach it.
+
+   The structure shown is the one the flat drawing was already about, built
+   from the same lattice constants - not a second, differently-sourced
+   picture that might disagree with the first. */
+function offerSolid(slot, flatName, data) {
+  if (!slot || !window.Solids) return;
+  const solid = Solids.forFlat(flatName);
+  if (!solid) return;
+
+  /* Parameters the flat drawing was given and the solid understands by the
+     same name. A stack drawn with five layers is turned with five layers;
+     anything the solid does not take is left at its own default rather than
+     guessed at. */
+  const params = {};
+  const take = (Solids.SOLIDS[solid] || {}).params || {};
+  for (const k of Object.keys(take)) {
+    if (data && data[k] != null) params[k] = data[k];
+  }
+
+  const row = document.createElement("div");
+  row.className = "sol-offer";
+  const ask = document.createElement("span");
+  ask.textContent = "Want to turn this one in your hand?";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "See it in 3D";
+  btn.setAttribute("aria-expanded", "false");
+  const host = document.createElement("div");
+  row.append(ask, btn);
+  slot.appendChild(row);
+  slot.appendChild(host);
+
+  let turned = null;
+  btn.addEventListener("click", () => {
+    if (turned) {
+      host.textContent = "";
+      turned = null;
+      row.classList.remove("is-open");
+      btn.textContent = "See it in 3D";
+      btn.setAttribute("aria-expanded", "false");
+      ask.textContent = "Want to turn this one in your hand?";
+      return;
+    }
+    try { turned = Solids.mount(host, { solid, params }); } catch (e) { turned = null; }
+    if (!turned) {
+      /* Nothing drawn means nothing offered. Saying so is better than a
+         button that looks broken, and it should never happen: the structure
+         was checked before the offer went up. */
+      row.remove(); host.remove();
+      return;
+    }
+    row.classList.add("is-open");
+    btn.textContent = "Hide the 3D view";
+    btn.setAttribute("aria-expanded", "true");
+    ask.textContent = "Drag it to turn; scroll or pinch to zoom.";
+    turned.svg.focus({ preventScroll: true });
+  });
 }
 function refFor(row) {
   let i = refSeq.findIndex((r) => r.kind === "e" && r.row.id === row.id);
@@ -2981,6 +3067,13 @@ function renderAnswer(a) {
   // evidence.
   pendingFold = "";
   const out = renderAnswerBody(a);
+  if (askedToTurn && !diagramPlaced) {
+    /* Asked for in three dimensions, so that is what goes under the answer.
+       The flat drawing is not also printed: two pictures of one structure
+       read as two findings, and the solid carries the same lattice. */
+    out.html += `<div class="card"><h3>Turn it in your hand</h3>`
+      + solidHole(askedToTurn, null, true) + `</div>`;
+  }
   if (askedToSee && !diagramPlaced) {
     out.html += `<div class="card"><h3>${esc(seeTitle)}</h3>`
       + diagramHole(askedToSee, null, true) + `</div>`;
@@ -3060,6 +3153,11 @@ function defCard(c, sentences) {
 }
 
 function renderAnswerBody(a) {
+  /* Cleared for every question before any branch picks one, because the
+     branches below return at different points and one that returns early
+     would otherwise place the previous question's structure under this
+     question's answer. The branch that wants one sets it. */
+  askedToTurn = null;
   if (a.kind === "about") {
     refSeq = [];
     spreadSeq = [];
@@ -3092,6 +3190,10 @@ function renderAnswerBody(a) {
      question that asks to be shown something gets the drawing for it where
      one has been written, and nothing where one has not. */
   askedToSee = (window.Diagrams && Diagrams.pick(a.question)) || null;
+  askedToTurn = (window.Solids && Solids.wantsTurned(a.question)) || null;
+  /* A question that asked for three dimensions and named a structure gets
+     the solid, so the flat drawing would be the same thing printed twice. */
+  if (askedToTurn) askedToSee = null;
   seeTitle = "What that looks like";
   const blocks = [];
 
@@ -3159,7 +3261,16 @@ function renderAnswerBody(a) {
        use. The drawing is chosen from what was asked and what the entry is
        about, and there is none for most entries, which is correct: a
        picture appears here only where one was written for this subject. */
-    const picture = Diagrams.pick(`${a.question} ${c.title} ${c.description || ""}`);
+    /* Unless the question asked to be shown a structure that only exists
+       here in three dimensions. The entry's own prose is searched for a
+       drawing as well as the question, which is right for most entries and
+       wrong for this one: "show me a carbon nanotube" against a definition
+       that says "a tube made of carbon" finds the flat lattice, and a
+       honeycomb sheet under the word nanotube is a picture of a different
+       object. The solid goes in instead, placed by the caller. */
+    const picture = askedToTurn
+      ? null
+      : Diagrams.pick(`${a.question} ${c.title} ${c.description || ""}`);
     if (picture) {
       blocks.push(`<div class="card"><h3>What that looks like</h3>
         ${diagramHole(picture, { groups: [] }, true)}</div>`);
@@ -5077,7 +5188,12 @@ function agentExtras(question, drewItsOwn) {
 
   let html = "";
   diagramPlaced = false;
-  const picture = !drewItsOwn && window.Diagrams && Diagrams.pick(question);
+  /* Worked out here rather than read from the library path's state: this
+     runs for an agent answer, and the last thing the rules rendered may
+     have been another question entirely. */
+  const turnsInstead = window.Solids && Solids.wantsTurned(question);
+  const picture = !drewItsOwn && !turnsInstead
+    && window.Diagrams && Diagrams.pick(question);
   // Something is on screen either way, which is what the suggestions below
   // read to decide whether to offer "show me what that looks like".
   if (drewItsOwn) diagramPlaced = true;
@@ -5393,6 +5509,32 @@ async function askAgent(question, opts = {}) {
             const drew = spec && window.Primitives
               && Primitives.compose(hole, spec);
             if (!drew) hole.remove();
+            /* The agent composes from parts, so the offer follows the first
+               part that names a structure with a solid form. */
+            else for (const part of (spec.parts || [])) {
+              if (window.Solids && Solids.forFlat(part.primitive)) {
+                offerSolid(hole, part.primitive, part.params || {});
+                break;
+              }
+            }
+          }
+          /* Asked for in three dimensions, on this path too. The agent has
+             no solid in its catalogue - it composes flat parts, and a tube
+             is not one of them - so a question that said "in 3D" and named
+             a structure would otherwise come back with prose and no
+             picture, on the side of the application that gets the harder
+             questions. */
+          const turn3d = window.Solids && Solids.wantsTurned(question);
+          if (turn3d && !out.querySelector(".sol-svg")) {
+            const card = document.createElement("div");
+            card.className = "card";
+            card.innerHTML = "<h3>Turn it in your hand</h3>";
+            const host = document.createElement("div");
+            card.appendChild(host);
+            out.insertBefore(card, out.querySelector(".acts"));
+            let built = null;
+            try { built = Solids.mount(host, { solid: turn3d }); } catch (e) {}
+            if (!built) card.remove();
           }
           animateBlocks(out);
           out.querySelector("[data-save]")?.addEventListener("click", (e) => {
