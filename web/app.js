@@ -3261,7 +3261,16 @@ function renderAnswerBody(a) {
        use. The drawing is chosen from what was asked and what the entry is
        about, and there is none for most entries, which is correct: a
        picture appears here only where one was written for this subject. */
-    const picture = Diagrams.pick(`${a.question} ${c.title} ${c.description || ""}`);
+    /* Unless the question asked to be shown a structure that only exists
+       here in three dimensions. The entry's own prose is searched for a
+       drawing as well as the question, which is right for most entries and
+       wrong for this one: "show me a carbon nanotube" against a definition
+       that says "a tube made of carbon" finds the flat lattice, and a
+       honeycomb sheet under the word nanotube is a picture of a different
+       object. The solid goes in instead, placed by the caller. */
+    const picture = askedToTurn
+      ? null
+      : Diagrams.pick(`${a.question} ${c.title} ${c.description || ""}`);
     if (picture) {
       blocks.push(`<div class="card"><h3>What that looks like</h3>
         ${diagramHole(picture, { groups: [] }, true)}</div>`);
@@ -5179,7 +5188,12 @@ function agentExtras(question, drewItsOwn) {
 
   let html = "";
   diagramPlaced = false;
-  const picture = !drewItsOwn && window.Diagrams && Diagrams.pick(question);
+  /* Worked out here rather than read from the library path's state: this
+     runs for an agent answer, and the last thing the rules rendered may
+     have been another question entirely. */
+  const turnsInstead = window.Solids && Solids.wantsTurned(question);
+  const picture = !drewItsOwn && !turnsInstead
+    && window.Diagrams && Diagrams.pick(question);
   // Something is on screen either way, which is what the suggestions below
   // read to decide whether to offer "show me what that looks like".
   if (drewItsOwn) diagramPlaced = true;
