@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS concepts (
 CREATE INDEX IF NOT EXISTS idx_concepts_cat ON concepts(category);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS concepts_fts USING fts5(
-    title, summary, content='concepts', content_rowid='rowid',
+    title, summary, description, category,
+    content='concepts', content_rowid='rowid',
     tokenize='unicode61 remove_diacritics 2'
 );
 
@@ -230,18 +231,18 @@ CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
 END;
 CREATE TRIGGER IF NOT EXISTS concepts_ai AFTER INSERT ON concepts BEGIN
-    INSERT INTO concepts_fts(rowid, title, summary)
-    VALUES (new.rowid, new.title, new.summary);
+    INSERT INTO concepts_fts(rowid, title, summary, description, category)
+    VALUES (new.rowid, new.title, new.summary, new.description, new.category);
 END;
 CREATE TRIGGER IF NOT EXISTS concepts_ad AFTER DELETE ON concepts BEGIN
-    INSERT INTO concepts_fts(concepts_fts, rowid, title, summary)
-    VALUES ('delete', old.rowid, old.title, old.summary);
+    INSERT INTO concepts_fts(concepts_fts, rowid, title, summary, description, category)
+    VALUES ('delete', old.rowid, old.title, old.summary, old.description, old.category);
 END;
 CREATE TRIGGER IF NOT EXISTS concepts_au AFTER UPDATE ON concepts BEGIN
-    INSERT INTO concepts_fts(concepts_fts, rowid, title, summary)
-    VALUES ('delete', old.rowid, old.title, old.summary);
-    INSERT INTO concepts_fts(rowid, title, summary)
-    VALUES (new.rowid, new.title, new.summary);
+    INSERT INTO concepts_fts(concepts_fts, rowid, title, summary, description, category)
+    VALUES ('delete', old.rowid, old.title, old.summary, old.description, old.category);
+    INSERT INTO concepts_fts(rowid, title, summary, description, category)
+    VALUES (new.rowid, new.title, new.summary, new.description, new.category);
 END;
 CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
@@ -330,34 +331,82 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 def init(path: str | None = None) -> sqlite3.Connection:
     """Create everything, idempotently, migrating an older database."""
     conn = connect(path)
-    _migrate(conn)
+    dropped = _migrate(conn)
     conn.executescript(SCHEMA)
     conn.executescript(TRIGGERS)
+    _reindex_concepts(conn, force=dropped)
     conn.commit()
     return conn
 
 
-def _migrate(conn):
-    """Rebuild `evidence` if it predates the row_hash identity column.
+def _reindex_concepts(conn, force=False):
+    """Rebuild the concept index when it cannot answer for the rows held.
 
-    Evidence is fully reproducible from `papers` in a few seconds, so dropping
-    and re-extracting is cheaper and safer than a column backfill.
+    The index is external-content FTS5: it keeps no copy of the text, and
+    `count(*)` on it is answered from the content table, so an empty index
+    counts the same as a full one. After the table is dropped and recreated -
+    the only way to change an FTS5 column set - a search against it raises
+    "database disk image is malformed" rather than returning nothing, so the
+    probe below is what separates a stale index from a working one. Without
+    the rebuild every concept already stored is unsearchable.
+    """
+    try:
+        held = conn.execute("SELECT count(*) FROM concepts").fetchone()[0]
+    except sqlite3.OperationalError:
+        return
+    if not held:
+        return
+    if not force:
+        try:
+            conn.execute("SELECT rowid FROM concepts_fts WHERE concepts_fts"
+                         " MATCH 'graphene' LIMIT 1").fetchone()
+            return
+        except sqlite3.DatabaseError:
+            pass               # stale index, left by an interrupted migration
+    conn.execute("INSERT INTO concepts_fts(concepts_fts) VALUES('rebuild')")
+    conn.commit()
+    print(f"migration: concept index rebuilt over {held} entries")
+
+
+def _migrate(conn):
+    """Bring an older database up to the current schema.
+
+    Returns True when the concept index was dropped, because an FTS5 column
+    change is a drop and the caller has to rebuild the index afterwards -
+    the recreated table starts empty whatever the content table holds.
     """
     present = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='evidence'"
     ).fetchone()
-    if not present:
-        return
-    columns = {r[1] for r in conn.execute("PRAGMA table_info(evidence)")}
-    if "row_hash" not in columns:
-        conn.execute("DROP TABLE evidence")
-        conn.commit()
-        print("migration: evidence table rebuilt for row_hash identity")
+    if present:
+        # Evidence is fully reproducible from `papers` in a few seconds, so
+        # dropping and re-extracting beats a column backfill.
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(evidence)")}
+        if "row_hash" not in columns:
+            conn.execute("DROP TABLE evidence")
+            conn.commit()
+            print("migration: evidence table rebuilt for row_hash identity")
 
     # sample_form is added in place rather than by rebuilding: unlike
     # evidence, properties are expensive to re-extract, and the column is
     # derived from text each row already holds, so label_forms.py can fill it
     # at any time.
+    # The concept index gained description and category so that a question
+    # about a field ("flexible displays", "mass production") reaches entries
+    # whose title names neither. FTS5 cannot take a column in place, so the
+    # old index and its triggers go and the schema below rebuilds both.
+    dropped = False
+    fts = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='concepts_fts'"
+    ).fetchone()
+    if fts and "description" not in (fts[0] or ""):
+        for trig in ("concepts_ai", "concepts_ad", "concepts_au"):
+            conn.execute(f"DROP TRIGGER IF EXISTS {trig}")
+        conn.execute("DROP TABLE concepts_fts")
+        conn.commit()
+        dropped = True
+        print("migration: concept index widened to description and category")
+
     props = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='properties'"
     ).fetchone()
@@ -367,6 +416,8 @@ def _migrate(conn):
             conn.execute("ALTER TABLE properties ADD COLUMN sample_form TEXT")
             conn.commit()
             print("migration: properties gained sample_form; run label_forms.py")
+
+    return dropped
 
 
 def log_run(conn, run_type, started_at, finished_at, added=0, updated=0, errors=None):

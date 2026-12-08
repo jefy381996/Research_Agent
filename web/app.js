@@ -437,6 +437,78 @@ function hasWord(haystack, needle) {
   return re.test(haystack);
 }
 
+/* A reader's word for a field is hardly ever a title in here.
+ *
+ * "What is material engineering" was answered with quoted papers about
+ * steric hindrance: the entry is filed as Materials science, no title
+ * contains the phrase, and nothing scored. "Advanced materials",
+ * "industrial applications" and "commercial applications" are not titles
+ * at all and never will be. So each phrase a reader is likely to use for a
+ * field names the entry that heads that field, and the pair is consulted
+ * only when the titles themselves accounted for nothing - a real title
+ * match still wins, because this scores barely over the floor.
+ *
+ * Longest phrase first: "mass production" must not be answered as
+ * "production", and "optical sensors" must not be answered as "sensors". */
+const DOMAIN_ENTRY = {
+  "material engineering": "Materials science",
+  "materials engineering": "Materials science",
+  "advanced materials": "Materials science",
+  "materials science": "Materials science",
+  "metallurgy": "Materials science",
+  "industrial applications": "Industrial processes",
+  "industrial application": "Industrial processes",
+  "industrial use": "Industrial processes",
+  "industry": "Industrial processes",
+  "mass production": "Mass production",
+  "mass produced": "Mass production",
+  "mass manufacture": "Mass production",
+  "manufacturing": "Manufacturing",
+  "commercial applications": "Commercialization",
+  "commercial application": "Commercialization",
+  "commercialisation": "Commercialization",
+  "commercialization": "Commercialization",
+  "commercial use": "Commercialization",
+  "flexible displays": "Flexible display",
+  "flexible display": "Flexible display",
+  "rollable display": "Flexible display",
+  "foldable screen": "Flexible display",
+  "flexible electronics": "Flexible electronics",
+  "displays": "Display device",
+  "screens": "Display device",
+  "advanced electronics": "Electronics",
+  "electronics": "Electronics",
+  "optical sensors": "Photodetector",
+  "optical sensor": "Photodetector",
+  "photonics": "Photonics",
+  "optoelectronics": "Photonics",
+  "energy storage": "Energy storage",
+  "energy": "Energy storage",
+  "renewable energy": "Renewable energy",
+  "energy applications": "Energy storage",
+  "nanotechnology": "Nanotechnology",
+  "nanotech": "Nanotechnology",
+  "nanomaterials": "Nanomaterials",
+  "semiconductors": "Semiconductor",
+  "semiconductor": "Semiconductor",
+  "sensors": "Sensor",
+  "sensing": "Sensor",
+  "batteries": "Electric battery",
+  "composites": "Composite material",
+  "membranes": "Membrane technology",
+  "technology transfer": "Technology transfer",
+};
+const DOMAIN_PHRASES = Object.keys(DOMAIN_ENTRY).sort((a, b) => b.length - a.length);
+
+function domainEntry(q) {
+  for (const phrase of DOMAIN_PHRASES) {
+    if (hasWord(q, phrase)) {
+      return (DATA.concepts || []).find((c) => c.title === DOMAIN_ENTRY[phrase]) || null;
+    }
+  }
+  return null;
+}
+
 function findConcepts(question, limit = 5) {
   if (!DATA || !DATA.concepts || !DATA.concepts.length) return [];
   const q = conceptQuery(question);
@@ -475,6 +547,13 @@ function findConcepts(question, limit = 5) {
       if (hit === qt.length && qt.length >= 2) score = 60;
     }
     if (score > 0) scored.push({ c, score });
+  }
+  // No title accounted for the question: answer with the field it named,
+  // if it named one. Scored just over the floor so it is used, and under
+  // any genuine title match so it never displaces one.
+  if (!scored.some((x) => x.score >= CONCEPT_FLOOR)) {
+    const head = domainEntry(q);
+    if (head) scored.push({ c: head, score: CONCEPT_FLOOR + 1 });
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((x) => ({ ...x.c, _score: x.score }));
@@ -559,6 +638,12 @@ function usesAnswer(question, u) {
      fields throws in the paths that run after one - they read facets and
      rows off it - and the thrower is a page that renders nothing at all. */
   return { kind: "uses", question, groups,
+    /* Where the measurements sit is a fact about this corpus. If the
+       question named a field the knowledge base covers, that entry is the
+       part that answers what was asked, so it is carried along and put
+       first - this card is only ever painted when no agent took the
+       question, and a column count on its own reads as a non-answer. */
+    field: domainEntry(conceptQuery(question)),
     facets: (u && u.facets) || {}, metrics: [], rows: [],
     papers: new Set(rows.map((r) => r.openalex_id)).size };
 }
@@ -653,8 +738,10 @@ function paintExplore(q = "") {
   if (!list.length) {
     $("exgrid").innerHTML = "";
     $("exempty").innerHTML = `<strong>No entry matches that.</strong>
-      The knowledge base covers graphene, carbon materials, batteries and the
-      techniques used to measure them. Try a broader word.`;
+      The knowledge base covers graphene and carbon materials, batteries and
+      energy, electronics, semiconductors, displays, photonics, sensing,
+      membranes, nanotechnology, materials engineering, industrial production
+      and the techniques used to measure all of it. Try a broader word.`;
     return;
   }
   const groups = {};
@@ -1048,10 +1135,21 @@ function spokenAnswer(a, opts = {}) {
         + `discuss it. They are quoted on screen.` + next;
     case "uses": {
       const three = a.groups.slice(0, 3).map((g) => g.name);
-      return `The measurements in this library are concentrated on ${three[0]}, `
-        + `${three[1]} and ${three[2]}, across ${a.groups.length} areas in all. `
-        + `That is where the published work is, rather than a list of what `
-        + `graphene is sold for. The full list is on screen.` + next;
+      const where = `The measurements in this library are concentrated on `
+        + `${three[0]}, ${three[1]} and ${three[2]}, across ${a.groups.length} `
+        + `areas in all, which is where the published work is rather than a `
+        + `list of what graphene is sold for.`;
+      /* Lead with the field, not with the corpus. Asked about industrial
+         applications, this opened on the word "composite" - a true fact
+         about which column the measurements fall in, and not the thing
+         asked about. Where the knowledge base covers the field by name,
+         that sentence goes first and the corpus note second. */
+      if (a.field) {
+        const first = String(a.field.summary || "").split(". ")[0];
+        return `${a.field.title}. ${first}${first.endsWith(".") ? "" : "."} `
+          + `${where} The full list is on screen.` + next;
+      }
+      return `${where} The full list is on screen.` + next;
     }
     case "refused":
       return `I cannot answer that from this library. ${a.why || ""}`.trim() + next;
@@ -2421,7 +2519,22 @@ function buildAnswer(question) {
   if (!DEAD_END.has(a.kind) || a.blocked) return a;
   if (!window.About) return a;
   if (!About.addressed(question) && !About.matched(question)) return a;
-  if (namesSomethingHere(question)) return a;
+  /* The word-overlap net is for the weak signal only.
+   *
+     It exists to stop "what do you have on sensors" being read as a
+     question about this tool, and it works by asking whether any word in
+     the question is a word the library knows. That test got looser as the
+     reference entries grew: once Phase diagram, Image sensor and Magnetic
+     resonance imaging were in here, "diagram" and "images" became library
+     words, and "can you draw a diagram" and "can you generate images" were
+     refused as graphene questions - the exact dead end this whole branch
+     exists to prevent, reintroduced by adding knowledge.
+
+     A matched topic is a different kind of evidence: a pattern written for
+     that question, naming its words. Where one matches, it decides, and
+     the net is left for questions that only speak to the tool in general
+     terms. */
+  if (!About.matched(question) && namesSomethingHere(question)) return a;
   return aboutAnswer(question);
 }
 
@@ -2669,7 +2782,20 @@ function libraryAnswer(question) {
      researcher's own data, which held the only answer. The gate on the
      branch further up had the same hole and was fixed there; this one is
      the same fault reached by a different road. */
-  if (hits.length && hits[0]._score >= 320 && !asksOutcome) {
+  /* An entry that is only the quantity, where the question asked for that
+     quantity OF something, is a definition standing in for a number.
+     "What is the melting point of tungsten" is not answered by the entry
+     for melting point: this library holds no melting points, and printing
+     the definition says so in the most confident way available. A quantity
+     this library does measure never reaches here - thermal conductivity,
+     Young's modulus and the rest are answered by their property family
+     further up - so this only ever catches the miss. */
+  const definesOnly = hits.length && (() => {
+    const t = hits[0].title.toLowerCase();
+    const at = u.low.indexOf(t);
+    return at >= 0 && /^\s*(?:of|for)\b\s*\S/.test(u.low.slice(at + t.length));
+  })();
+  if (hits.length && hits[0]._score >= 320 && !asksOutcome && !definesOnly) {
     const c = hits[0];
     return { kind: "concept", question, concept: c, related: hits.slice(1, 5),
       papers: papersAbout(c.title, 4), measurements: measurementsAbout(c.title, 4),
@@ -3224,6 +3350,13 @@ function renderAnswerBody(a) {
 
   if (a.kind === "uses") {
     const most = a.groups[0].n;
+    if (a.field) {
+      blocks.push(FOLD + `<div class="card"><h3>${esc(a.field.title)}</h3>
+        <p>${esc(a.field.summary || "")}</p>
+        <p class="sub" style="margin:12px 0 0"><a href="${esc(a.field.url || "")}"
+          target="_blank" rel="noopener">${esc(a.field.source || "reference")}</a>
+          &middot; ${esc(a.field.licence || "")} &middot; ${esc(a.field.category || "")}</p></div>`);
+    }
     /* Framed as what it is. This is only ever on screen when there was no
        agent to hand the question to, and leading it with "composite" as
        though that answered "what is graphene used for" overstated it by a

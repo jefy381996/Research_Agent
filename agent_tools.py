@@ -326,16 +326,276 @@ def search_literature(query, limit=6, **_):
         conn.close()
 
 
+# Words that carry no subject. A question reaches knowledge_lookup whole,
+# so without this "what is graphene used for in flexible displays" would be
+# ranked partly on "is", "for" and "used", which nearly every entry contains.
+_STOP = frozenset("""a an and are as at be by can do does for from has have how
+in into is it its me of on or tell that the their them there these this to us
+use used using was what when where which who why will with you your""".split())
+
+
 def knowledge_lookup(term, limit=3, **_):
+    """Reference entries for a term or a field, ranked.
+
+    The index is asked first. It covers title, summary, description and
+    category, so a question about a domain - "flexible displays", "mass
+    production" - reaches the entries filed under it and not only one whose
+    title repeats the phrase. All words are required first; where nothing
+    holds all of them the same words are tried as alternatives, which is what
+    lets a whole question come in here and still return something.
+
+    A LIKE scan sits behind the index, because FTS5 tokenises on word
+    boundaries: a part-word such as "nanotub" matches nothing in the index
+    and plenty in a scan.
+    """
     conn = _conn()
     try:
-        like = f"%{str(term).lower()}%"
-        rows = conn.execute(
-            "SELECT slug,title,category,summary,description,url,licence,source"
-            " FROM concepts WHERE lower(title) LIKE ? OR lower(summary) LIKE ?"
-            " ORDER BY length(title) LIMIT ?", (like, like, _cap(limit, 3, 5))).fetchall()
+        cap = _cap(limit, 3, 12)
+        cols = ("c.slug,c.title,c.category,c.summary,c.description,"
+                "c.url,c.licence,c.source")
+        rows = []
+        plain = str(term).lower().strip()
+        words = [w for w in re.findall(r"[0-9a-z]+", plain)
+                 if w not in _STOP][:8]
+        for joiner in (" AND ", " OR "):
+            if not words:
+                break
+            match = joiner.join(f'"{w}"*' for w in words)
+            try:
+                rows = conn.execute(
+                    f"SELECT {cols} FROM concepts_fts"
+                    " JOIN concepts c ON c.rowid = concepts_fts.rowid"
+                    " WHERE concepts_fts MATCH ?4"
+                    # bm25 alone ranked "National Nanotechnology Initiative"
+                    # above "Nanotechnology" for the word nanotechnology: it
+                    # scores a field, and every entry in that domain carries
+                    # the word in its category too. An entry whose title IS
+                    # the question is what was asked for, so it goes first.
+                    " ORDER BY CASE WHEN lower(c.title) = ?1 THEN 0"
+                    "               WHEN lower(c.title) LIKE ?2 THEN 1"
+                    "               ELSE 2 END,"
+                    " bm25(concepts_fts, 10.0, 3.0, 2.0, 5.0)"
+                    " LIMIT ?3", (plain, plain + "%", cap, match)).fetchall()
+            except sqlite3.OperationalError:
+                rows = []        # an index predating these columns: fall through
+            if rows:
+                break
+        if not rows:
+            like = f"%{str(term).lower()}%"
+            rows = conn.execute(
+                "SELECT slug,title,category,summary,description,url,licence,"
+                "source FROM concepts WHERE lower(title) LIKE ?"
+                " OR lower(summary) LIKE ? OR lower(description) LIKE ?"
+                " OR lower(category) LIKE ? ORDER BY length(title) LIMIT ?",
+                (like, like, like, like, cap)).fetchall()
         return {"matched": len(rows), "entries": [dict(r) for r in rows]} if rows else {
             "matched": 0, "note": "No reference entry covers that term."}
+    finally:
+        conn.close()
+
+
+# What readers call a field, against what the library files it under. A
+# question arrives as "industrial applications" or "advanced materials";
+# neither phrase appears in any category name, so a LIKE on the category
+# finds nothing and the whole domain stays invisible. Longest phrase wins,
+# so "mass production" is not swallowed by "production".
+_DOMAIN_ALIAS = {
+    "industrial": "Industry, production and standards",
+    "industry": "Industry, production and standards",
+    "industrial applications": "Industry, production and standards",
+    "mass production": "Industry, production and standards",
+    "manufacturing": "Industry, production and standards",
+    "production": "Industry, production and standards",
+    "scale up": "Industry, production and standards",
+    "standards": "Industry, production and standards",
+    "commercial": "Commercialisation and research practice",
+    "commercial applications": "Commercialisation and research practice",
+    "commercialisation": "Commercialisation and research practice",
+    "commercialization": "Commercialisation and research practice",
+    "market": "Commercialisation and research practice",
+    "business": "Commercialisation and research practice",
+    "patents": "Commercialisation and research practice",
+    "advanced materials": "Materials engineering",
+    "material engineering": "Materials engineering",
+    "materials": "Materials engineering",
+    "metallurgy": "Materials engineering",
+    "energy": "Energy systems and markets",
+    "energy storage": "Energy systems and markets",
+    "power": "Energy systems and markets",
+    "grid": "Energy systems and markets",
+    "electric vehicles": "Energy systems and markets",
+    "energy conversion": "Energy conversion",
+    "solar": "Energy conversion",
+    "fuel cells": "Energy conversion",
+    "hydrogen": "Energy conversion",
+    "catalysis": "Energy conversion",
+    "sensors": "Sensing and detection",
+    "sensor": "Sensing and detection",
+    "sensing": "Sensing and detection",
+    "detection": "Sensing and detection",
+    "biosensors": "Sensing and detection",
+    "nanotechnology": "Nanotechnology and nanoscale",
+    "nanotech": "Nanotechnology and nanoscale",
+    "nanoscale": "Nanotechnology and nanoscale",
+    "nanomaterials": "Nanotechnology and nanoscale",
+    "semiconductors": "Semiconductor technology",
+    "semiconductor": "Semiconductor technology",
+    "chips": "Semiconductor technology",
+    "transistors": "Semiconductor technology",
+    "flexible displays": "Displays and flexible devices",
+    "flexible display": "Displays and flexible devices",
+    "displays": "Displays and flexible devices",
+    "display": "Displays and flexible devices",
+    "flexible electronics": "Displays and flexible devices",
+    "wearables": "Displays and flexible devices",
+    "screens": "Displays and flexible devices",
+    "photonics": "Photonics and optics",
+    "optical": "Photonics and optics",
+    "optical sensors": "Photonics and optics",
+    "optics": "Photonics and optics",
+    "optoelectronics": "Photonics and optics",
+    "lasers": "Photonics and optics",
+    "electronics": "Electronics and devices",
+    "advanced electronics": "Electronics and devices",
+    "devices": "Electronics and devices",
+    "shielding": "Electronics and devices",
+    "batteries": "Battery fundamentals",
+    "battery": "Battery fundamentals",
+    "anodes": "Electrode materials",
+    "cathodes": "Electrode materials",
+    "electrolytes": "Electrolytes and interfaces",
+    "chemistries": "Battery chemistries",
+    "composites": "Composites and coatings",
+    "coatings": "Composites and coatings",
+    "membranes": "Membranes and separation",
+    "water": "Membranes and separation",
+    "filtration": "Membranes and separation",
+    "desalination": "Membranes and separation",
+    "biomedical": "Biomedical and safety",
+    "medical": "Biomedical and safety",
+    "health": "Biomedical and safety",
+    "toxicity": "Biomedical and safety",
+    "quantum": "Quantum and magnetism",
+    "magnetism": "Quantum and magnetism",
+    "spintronics": "Quantum and magnetism",
+    "characterisation": "Measuring and characterisation",
+    "characterization": "Measuring and characterisation",
+    "measurement": "Measuring and characterisation",
+    "microscopy": "Measuring and characterisation",
+    "spectroscopy": "Measuring and characterisation",
+    "synthesis": "Making and processing",
+    "processing": "Making and processing",
+    "fabrication": "Making and processing",
+    "growth": "Making and processing",
+    "mechanics": "Mechanics and structure",
+    "mechanical": "Mechanics and structure",
+    "strength": "Mechanics and structure",
+    "defects": "Mechanics and structure",
+    "graphene": "Graphene and carbon materials",
+    "carbon": "Graphene and carbon materials",
+    "2d materials": "Graphene and carbon materials",
+    "physics": "Properties and physics",
+    "properties": "Properties and physics",
+    "degradation": "Degradation and safety",
+    "recycling": "Industry, production and standards",
+}
+
+
+def _alias_domain(wanted):
+    """The category a reader's word for a field belongs to, or None.
+
+    Containment is tried one way before the other. Both ways at once, with
+    the longest phrase winning, sent "energy" to Energy conversion, because
+    "energy" sits inside the longer key "energy conversion" and that key was
+    reached first. A phrase the reader actually typed beats one they only
+    partly typed.
+    """
+    if len(wanted) < 3:
+        return None
+    keys = sorted(_DOMAIN_ALIAS, key=len, reverse=True)
+    for phrase in keys:
+        if phrase in wanted:
+            return _DOMAIN_ALIAS[phrase]
+    for phrase in keys:
+        if wanted in phrase:
+            return _DOMAIN_ALIAS[phrase]
+    return None
+
+
+def knowledge_domains(**_):
+    """Every reference domain held here, with its size.
+
+    A question about a field rather than a term is answered by browsing a
+    domain, and a domain is browsed by name, so the names have to be
+    obtainable without guessing them.
+    """
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT category, count(*) n FROM concepts WHERE category IS NOT NULL"
+            " GROUP BY category ORDER BY n DESC").fetchall()
+        return {"domains": [{"domain": r["category"], "entries": r["n"]}
+                            for r in rows],
+                "total": sum(r["n"] for r in rows)}
+    finally:
+        conn.close()
+
+
+def knowledge_browse(domain, limit=15, **_):
+    """The entries filed under one reference domain.
+
+    For a general question about a field - what graphene does in sensing,
+    what governs mass production - where nothing in particular is being
+    defined and a term lookup would hand back three entries out of forty.
+    """
+    conn = _conn()
+    try:
+        cap = _cap(limit, 15, 40)
+        wanted = str(domain).lower().strip()
+        # Which domains the word itself reaches. "energy" reaches two, and
+        # answering with whichever happened to sort first would hand back
+        # half of each under one name, so the two are separated here before
+        # any entry is read.
+        hit = [r[0] for r in conn.execute(
+            "SELECT DISTINCT category FROM concepts WHERE lower(category)"
+            " LIKE ? ORDER BY category", (f"%{wanted}%",))]
+        mapped = _alias_domain(wanted)
+        if mapped and (not hit or mapped in hit):
+            pick = mapped
+        elif len(hit) == 1:
+            pick = hit[0]
+        elif hit:
+            return {"matched": 0, "domains": hit,
+                    "note": f"{domain!r} spans more than one domain; name one."}
+        else:
+            pick = mapped
+        if not pick:
+            known = [r[0] for r in conn.execute(
+                "SELECT DISTINCT category FROM concepts WHERE category IS NOT"
+                " NULL ORDER BY category")]
+            return {"matched": 0, "note": f"No domain named {domain!r}.",
+                    "domains": known}
+        rows = conn.execute(
+            "SELECT slug,title,category,description,summary,url FROM concepts"
+            " WHERE category = ? ORDER BY title LIMIT ?", (pick, cap)).fetchall()
+        if not rows:
+            known = [r[0] for r in conn.execute(
+                "SELECT DISTINCT category FROM concepts WHERE category IS NOT"
+                " NULL ORDER BY category")]
+            return {"matched": 0, "note": f"No domain named {domain!r}.",
+                    "domains": known}
+        out = []
+        for r in rows:
+            d = dict(r)
+            # A whole domain comes back at once, so each entry is cut to its
+            # first sentence: forty full summaries would crowd the
+            # measurements out of the same answer.
+            text = (d.get("summary") or "").strip()
+            stop = text.find(". ")
+            d["summary"] = text[:stop + 1] if 0 < stop < 300 else text[:300]
+            out.append(d)
+        return {"domain": rows[0]["category"], "matched": len(out),
+                "entries": out}
     finally:
         conn.close()
 
@@ -593,6 +853,8 @@ REGISTRY = {
     "trend_by_year": trend_by_year,
     "search_literature": search_literature,
     "knowledge_lookup": knowledge_lookup,
+    "knowledge_domains": knowledge_domains,
+    "knowledge_browse": knowledge_browse,
     "compound_lookup": compound_lookup,
     "calculate": calculate,
     "convert_units": convert_units,
@@ -679,10 +941,24 @@ SCHEMAS = [
      "and explanation questions. Returns passages with ids like PW123 to cite.",
      {"type": "object", "properties": {"query": {"type": "string"},
       "limit": {"type": "number"}}, "required": ["query"]}),
-    ("knowledge_lookup", "Reference entries for a term: what it is, from an open "
-     "encyclopaedic source, with a link. Use for definitions.",
+    ("knowledge_lookup", "Reference entries for a term, a material, a method, "
+     "an application or a whole field: what it is, from an open encyclopaedic "
+     "source, with a link. Use for definitions and for any question that is "
+     "not about a number - what something is, what it is used for, how it "
+     "works, why it matters. You may pass the reader's question as the term.",
      {"type": "object", "properties": {"term": {"type": "string"},
       "limit": {"type": "number"}}, "required": ["term"]}),
+    ("knowledge_domains", "The reference domains held here - electronics, "
+     "photonics, sensing, nanotechnology, materials engineering, industrial "
+     "production, energy systems, commercialisation and the rest - each with "
+     "its entry count. Call this when a question is about a field rather than "
+     "a term, then knowledge_browse the domain it names.", _p()),
+    ("knowledge_browse", "Every reference entry filed under one domain, each "
+     "cut to a sentence. Use for a broad question about an application area "
+     "where no single term is being defined. Names come from "
+     "knowledge_domains; a partial name matches.",
+     {"type": "object", "properties": {"domain": {"type": "string"},
+      "limit": {"type": "number"}}, "required": ["domain"]}),
     ("compound_lookup", "Chemical identity for a compound: formula, molecular "
      "weight, IUPAC name, from PubChem.",
      {"type": "object", "properties": {"name": {"type": "string"}},
