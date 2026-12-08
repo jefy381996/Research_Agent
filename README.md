@@ -737,6 +737,13 @@ engine and only one of them is what a visitor meets:
 - `tests/mydata_ui.js` — 19 cases covering a researcher's own data, including
   the two that matter: the library's totals must not move, and a second browser
   must see nothing of the first one's unpublished work.
+- `tests/norefuse.js` — the two halves of scope, asserted against each other.
+  Inside the subject nothing may be refused: every word of every field's own
+  name and a sample of stored entries, each asked seven and six ways, must come
+  back with something real. Outside it everything must still be refused, and
+  those questions are chosen to share a word with a field name — a swimming
+  pool's *standards*, a golf swing's *physics*, *separation* anxiety — because
+  that is exactly what would slip through a field-word map.
 - `tests/handoff_ui.js` — 31 cases covering which engine answers when: which
   near misses are handed over, which good answers are left alone, that the
   toggle follows the engine that is running, and the guards — out-of-remit and

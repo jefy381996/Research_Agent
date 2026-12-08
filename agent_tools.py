@@ -479,6 +479,14 @@ _DOMAIN_ALIAS = {
     "magnetism": "Quantum and magnetism",
     "spintronics": "Quantum and magnetism",
     "characterisation": "Measuring and characterisation",
+    "metrology": "Measuring and characterisation",
+    "toxicology": "Biomedical and safety",
+    "biomedicine": "Biomedical and safety",
+    "healthcare": "Biomedical and safety",
+    "photovoltaics": "Energy conversion",
+    "photovoltaic": "Energy conversion",
+    "corrosion": "Degradation and safety",
+    "structural": "Mechanics and structure",
     "characterization": "Measuring and characterisation",
     "measurement": "Measuring and characterisation",
     "microscopy": "Measuring and characterisation",
@@ -541,6 +549,19 @@ def knowledge_domains(**_):
         conn.close()
 
 
+def _browse_row(row):
+    """One entry, cut to its first sentence.
+
+    A whole domain comes back at once, so forty full summaries would crowd
+    the measurements out of the same answer.
+    """
+    d = dict(row)
+    text = (d.get("summary") or "").strip()
+    stop = text.find(". ")
+    d["summary"] = text[:stop + 1] if 0 < stop < 300 else text[:300]
+    return d
+
+
 def knowledge_browse(domain, limit=15, **_):
     """The entries filed under one reference domain.
 
@@ -565,6 +586,22 @@ def knowledge_browse(domain, limit=15, **_):
         elif len(hit) == 1:
             pick = hit[0]
         elif hit:
+            # A word that belongs to two domains used to come back with the
+            # two names and nothing else, which for "safety" - a word the
+            # library has two shelves of - was a dead end dressed up as a
+            # choice. Both shelves come back instead, each entry carrying
+            # the domain it is filed under, and the caller can narrow it.
+            spread, per = [], max(2, cap // len(hit))
+            for cat in hit:
+                spread += conn.execute(
+                    "SELECT slug,title,category,description,summary,url FROM"
+                    " concepts WHERE category = ? ORDER BY title LIMIT ?",
+                    (cat, per)).fetchall()
+            if spread:
+                return {"domains": hit, "matched": len(spread),
+                        "note": f"{domain!r} spans {len(hit)} domains; "
+                                f"entries from each are below.",
+                        "entries": [_browse_row(r) for r in spread]}
             return {"matched": 0, "domains": hit,
                     "note": f"{domain!r} spans more than one domain; name one."}
         else:
@@ -584,16 +621,7 @@ def knowledge_browse(domain, limit=15, **_):
                 " NULL ORDER BY category")]
             return {"matched": 0, "note": f"No domain named {domain!r}.",
                     "domains": known}
-        out = []
-        for r in rows:
-            d = dict(r)
-            # A whole domain comes back at once, so each entry is cut to its
-            # first sentence: forty full summaries would crowd the
-            # measurements out of the same answer.
-            text = (d.get("summary") or "").strip()
-            stop = text.find(". ")
-            d["summary"] = text[:stop + 1] if 0 < stop < 300 else text[:300]
-            out.append(d)
+        out = [_browse_row(r) for r in rows]
         return {"domain": rows[0]["category"], "matched": len(out),
                 "entries": out}
     finally:

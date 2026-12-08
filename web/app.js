@@ -182,6 +182,10 @@ const COVERAGE_FLOOR = 0.008;
 // How much of the question an entry's title must account for before the
 // knowledge base answers rather than the papers. 560 is roughly 60 % coverage.
 const CONCEPT_FLOOR = 560;
+/* Enough of the question for an entry to be worth showing as the nearest
+   thing held, well above the 35 to 60 a single shared word earns and well
+   below the 300 and up a question actually about the entry earns. */
+const NEAREST_FLOOR = 150;
 
 /* Researchers and papers often use different words for the same thing. A
    paper writes "rate capability" or "at 1 C" where the question says
@@ -499,6 +503,162 @@ const DOMAIN_ENTRY = {
   "technology transfer": "Technology transfer",
 };
 const DOMAIN_PHRASES = Object.keys(DOMAIN_ENTRY).sort((a, b) => b.length - a.length);
+/* A field's own name is not an entry title. Nothing in here is titled
+ * "Measuring and characterisation", so "tell me about measuring" found
+ * nothing and was turned away while forty entries on the subject sat in
+ * that field. These words name the field instead, and the field answers
+ * with what it holds. The fields not listed here - electronics, displays,
+ * semiconductors, photonics, energy, batteries, materials - are reached by
+ * DOMAIN_ENTRY above, which has an entry of its own for each of them. */
+const DOMAIN_FIELD = {
+  "biomedical": "Biomedical and safety",
+  "biomedicine": "Biomedical and safety",
+  "biology": "Biomedical and safety",
+  "biological": "Biomedical and safety",
+  "biocompatibility": "Biomedical and safety",
+  "medical": "Biomedical and safety",
+  "medicine": "Biomedical and safety",
+  "healthcare": "Biomedical and safety",
+  "toxicity": "Biomedical and safety",
+  "toxicology": "Biomedical and safety",
+  "measuring": "Measuring and characterisation",
+  "measurement": "Measuring and characterisation",
+  "measurements": "Measuring and characterisation",
+  "characterisation": "Measuring and characterisation",
+  "characterization": "Measuring and characterisation",
+  "metrology": "Measuring and characterisation",
+  "microscopy": "Measuring and characterisation",
+  "spectroscopy": "Measuring and characterisation",
+  "making": "Making and processing",
+  "processing": "Making and processing",
+  "synthesis": "Making and processing",
+  "fabrication": "Making and processing",
+  "mechanics": "Mechanics and structure",
+  "mechanical": "Mechanics and structure",
+  "structural": "Mechanics and structure",
+  "quantum": "Quantum and magnetism",
+  "magnetism": "Quantum and magnetism",
+  "magnetic": "Quantum and magnetism",
+  "physics": "Properties and physics",
+  "degradation": "Degradation and safety",
+  "corrosion": "Degradation and safety",
+  "electrode": "Electrode materials",
+  "electrodes": "Electrode materials",
+  "anode": "Electrode materials",
+  "cathode": "Electrode materials",
+  "electrolyte": "Electrolytes and interfaces",
+  "electrolytes": "Electrolytes and interfaces",
+  "battery chemistry": "Battery chemistries",
+  "battery chemistries": "Battery chemistries",
+  "energy conversion": "Energy conversion",
+  "fuel cell": "Energy conversion",
+  "fuel cells": "Energy conversion",
+  "photovoltaic": "Energy conversion",
+  "photovoltaics": "Energy conversion",
+  "carbon materials": "Graphene and carbon materials",
+  "coating": "Composites and coatings",
+  "coatings": "Composites and coatings",
+  "separation": "Membranes and separation",
+  "filtration": "Membranes and separation",
+  "desalination": "Membranes and separation",
+  "standards": "Industry, production and standards",
+  "detection": "Sensing and detection",
+  "scale up": "Manufacturing and scale",
+  "scaling up": "Manufacturing and scale",
+  "research practice": "Commercialisation and research practice",
+  "nanoscale": "Nanotechnology and nanoscale",
+};
+/* Every word of every stored field's own name, pointing at that field.
+   Written from the data rather than by hand, so a field added later is
+   reachable by its own name the day it appears: "anything on interfaces"
+   and "anything on devices" were dead ends while Electrolytes and
+   interfaces and Electronics and devices sat in the library. Where a word
+   belongs to two fields - safety, energy, battery, materials - the larger
+   shelf wins, because the reader asked broadly. */
+function fieldWordIndex() {
+  const size = new Map();
+  for (const c of DATA.concepts || [])
+    if (c.category) size.set(c.category, (size.get(c.category) || 0) + 1);
+  const idx = {};
+  for (const cat of size.keys()) {
+    for (const w of cat.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/)) {
+      /* Not GENERIC. "Materials" sits in there, because one shared word
+         with a paper about materials means nothing - but it is half the
+         name of the largest field in the library, and "anything on
+         materials" was the one field name still turned away. A field's
+         own name is held to a different standard than a scoring word. */
+      if (w.length < 4 || w === "with" || w === "that") continue;
+      if (!idx[w] || size.get(cat) > size.get(idx[w])) idx[w] = cat;
+    }
+  }
+  return idx;
+}
+let FIELD_WORD = null;
+
+/* The hand-written phrases first - they are the more specific - then any
+   word a field's own name carries. */
+function fieldFor(phrase) {
+  if (DOMAIN_FIELD[phrase]) return DOMAIN_FIELD[phrase];
+  if (!FIELD_WORD) FIELD_WORD = fieldWordIndex();
+  return FIELD_WORD[phrase] || null;
+}
+function fieldPhrases() {
+  if (!FIELD_WORD) FIELD_WORD = fieldWordIndex();
+  return [...new Set([...Object.keys(DOMAIN_FIELD), ...Object.keys(FIELD_WORD)])]
+    .sort((a, b) => b.length - a.length);
+}
+
+/* Words that only shape a question about coverage, and say nothing about
+   its subject. What is left after the field's own name and these is the
+   question's real subject - and if anything is left, the question is about
+   that, not about the field. "What is separation anxiety" must not be
+   answered with the membranes shelf; "what is covered under separation"
+   must. */
+const FIELD_SHAPE = new Set(["cover", "covered", "coverage", "know", "known",
+  "knowledge", "have", "hold", "holds", "held", "got", "data", "info",
+  "information", "entry", "entries", "anything", "everything", "something",
+  "stuff", "topic", "topics", "field", "fields", "area", "areas", "domain",
+  "domains", "subject", "subjects", "overview", "summary", "summarise",
+  "summarize", "more", "else", "library", "app", "tool", "agent", "show",
+  "list", "tell", "explain", "describe", "give", "about", "regarding",
+  "related", "matter", "matters", "important", "work", "works", "mean",
+  "means", "simply", "simple", "basics", "basic", "intro", "introduction",
+  "why", "how", "what", "when", "where", "who", "which", "under", "within",
+  "inside", "around", "there", "here", "any", "all", "some", "many", "much",
+  "kind", "kinds", "type", "types", "sort", "example", "examples", "thing",
+  "things", "briefly", "short", "quick", "please", "exactly", "actually",
+  "general", "generally", "broadly", "future", "point", "use", "used",
+  "uses", "useful", "good", "bad", "new", "old", "today", "now"]);
+
+/* The entries a named field holds, broadest first, or null when the
+   question names no field or names a subject of its own. Only ever a last
+   resort: a question that names a single entry is answered by that entry,
+   not by its whole field. */
+function domainField(q) {
+  for (const phrase of fieldPhrases()) {
+    if (!hasWord(q, phrase)) continue;
+    /* The field's name has to be what the question is about. A question
+       with a subject of its own - a swimming pool's standards, a golf
+       swing's physics - is not a question about this library's field, and
+       handing it that field's shelf is worse than saying no. */
+    const rest = terms(String(q).toLowerCase().split(phrase).join(" "))
+      .filter((w) => !FIELD_SHAPE.has(w) && !fieldFor(w) && !DOMAIN_ENTRY[w]);
+    if (rest.length) continue;
+    const cat = fieldFor(phrase);
+    /* Broadest first. A reader who asked about a whole field wants
+       "Microscopy" ahead of "Scanning tunneling microscope", and the data
+       carries no importance ranking, so the shape of the title stands in
+       for one: fewer words, then shorter, then alphabetical so the order
+       is the same on every load. */
+    const held = (DATA.concepts || []).filter((c) => c.category === cat).sort((x, y) => {
+      const wx = x.title.split(/[\s\-]+/).length, wy = y.title.split(/[\s\-]+/).length;
+      return wx - wy || x.title.length - y.title.length || x.title.localeCompare(y.title);
+    });
+    if (held.length) return { category: cat, entries: held.slice(0, 4) };
+  }
+  return null;
+}
+
 
 function domainEntry(q) {
   for (const phrase of DOMAIN_PHRASES) {
@@ -1133,6 +1293,22 @@ function spokenAnswer(a, opts = {}) {
     case "passages":
       return `I did not extract a figure for that, but ${a.passages.length} papers `
         + `discuss it. They are quoted on screen.` + next;
+    case "nearest": {
+      if (a.field) {
+        const held = (DATA.concepts || []).filter((c) => c.category === a.field).length;
+        return `That names a whole field rather than one entry. The library holds `
+          + `${held} reference entries under ${a.field}. ${a.entries.length} of them `
+          + `are on screen. Name one, or a property, and the answer gets specific.` + next;
+      }
+      if (!a.entries.length) {
+        return `The rules found no close match for that wording. The fields the `
+          + `library covers are on screen.` + next;
+      }
+      return `${a.entries[0].title}. `
+        + `${String(a.entries[0].summary || "").split(". ")[0]}. `
+        + `No measurement was extracted for exactly that question. `
+        + `What the library does hold on it is on screen.` + next;
+    }
     case "uses": {
       const three = a.groups.slice(0, 3).map((g) => g.name);
       const where = `The measurements in this library are concentrated on `
@@ -2512,7 +2688,7 @@ function namesSomethingHere(question) {
  * asking last means the choice is only ever between this answer and a dead
  * end, and "Not in the library" is a thing this tool may say about graphene
  * and may not say about itself. */
-const DEAD_END = new Set(["refused", "passages"]);
+const DEAD_END = new Set(["refused", "passages", "nearest"]);
 
 function buildAnswer(question) {
   const a = libraryAnswer(question);
@@ -2535,6 +2711,11 @@ function buildAnswer(question) {
      the net is left for questions that only speak to the tool in general
      terms. */
   if (!About.matched(question) && namesSomethingHere(question)) return a;
+  /* "What do you have on measuring" speaks to the tool - "you have" - and
+     names a field it holds forty entries under. The card about what this
+     tool is answers the first half and throws away the second, so a named
+     field beats it for the same reason a named entry does. */
+  if (!About.matched(question) && domainField(conceptQuery(question))) return a;
   return aboutAnswer(question);
 }
 
@@ -2739,6 +2920,11 @@ function libraryAnswer(question) {
 
   /* a mechanism question: quote what the papers say */
   const t = terms(question);
+  // Kept outside the block below so the nearest-match answer at the end can
+  // show the quotations that were found but did not clear the coverage
+  // floor. They are real sentences out of real papers either way; what the
+  // floor decides is whether they are strong enough to be THE answer.
+  let loose = [];
   // One term is enough when it is distinctive and the library demonstrably
   // covers it. "C-rate" is a single word, and a fundamental one.
   if (t.length >= 2 || (t.length === 1 && t[0].length >= 4)) {
@@ -2772,6 +2958,7 @@ function libraryAnswer(question) {
       if (strong.length >= 2)
         return { kind: "passages", question, facets: u.facets, passages: strong.map((h) => h.p) };
     }
+    loose = hits.sort((a, b) => b.n - a.n).slice(0, 4).map((h) => h.p);
   }
 
   /* The last resort: an entry that scores well enough, whatever was asked.
@@ -2800,6 +2987,78 @@ function libraryAnswer(question) {
     return { kind: "concept", question, concept: c, related: hits.slice(1, 5),
       papers: papersAbout(c.title, 4), measurements: measurementsAbout(c.title, 4),
       calculators: [] };
+  }
+
+  /* No dead ends inside the subject.
+   *
+     Everything above either found a number, a definition or a quotation
+     strong enough to stand as the answer. Where none of them did, what was
+     printed was a card headed "Not in the library" - which for a question
+     about this subject is both discouraging and untrue. The library holds
+     824 reference entries across 26 fields and a hundred thousand papers.
+     What it lacks is an extracted figure for this particular question, and
+     saying that about the subject instead of about the question sends the
+     reader away from a library that does cover it.
+
+     So the nearest things it genuinely holds are gathered and shown, with
+     the gap stated in the first line. Nothing here is invented and nothing
+     is asserted as the answer: every entry carries its source link, every
+     quotation is a sentence from a named paper, and the reader is told
+     plainly that no measurement was extracted for what they asked. The
+     refusal below still stands for a question that reaches none of it,
+     which in practice means a question about something else. */
+  /* It has to be the subject, not one shared word.
+   *
+     A single overlapping term scores 35 or 60 here, and on that alone "how
+     do I file a UK tax return" reached Return on investment and "how do I
+     build a nuclear reactor" reached Nuclear power - both of them nearby
+     cards for questions this library has nothing to do with, which is the
+     confident non-answer this whole file is written to avoid. A question
+     actually about the subject scores in the hundreds, so the floor sits
+     between the two. Two quoted passages, or a field named outright, are
+     the other two ways to earn the card.
+
+     definesOnly is excluded for the reason it exists: the entry for a
+     quantity is not an answer to what that quantity is for something the
+     library never measured. */
+  const cq = conceptQuery(question);
+  const field = domainEntry(cq);
+  const strongNear = hits.length && hits[0]._score >= NEAREST_FLOOR && !definesOnly;
+  const near = strongNear ? hits.slice(0, 4) : [];
+  if (field && !near.some((c) => c.slug === field.slug)) near.unshift(field);
+  /* The fourth way in: the question named one of the stored fields by its
+     own name rather than by anything titled inside it. */
+  const held = near.length ? null : domainField(cq);
+  if (held) near.push(...held.entries);
+  /* Quoted passages on their own are too thin a reason: the passage net
+     matches on one shared word, so "the best mortgage rate" and "my code
+     structure" each pulled four papers and would have been handed a card
+     as though they were in scope. They count only once the question also
+     named a material or a form this library actually holds. */
+  const looseEnough = loose.length >= 2 && Object.values(u.facets).some(Boolean);
+  if (strongNear || looseEnough || field || held) {
+    return { kind: "nearest", question, facets: u.facets, rows: [],
+      field: held ? held.category : null,
+      entries: near.slice(0, 4), passages: loose.slice(0, 4),
+      families: (DATA.property_families || []).filter((f) =>
+        terms(f.label).some((x) => t.includes(x))).slice(0, 3) };
+  }
+
+  /* Nothing matched at all, and the question still speaks to this subject.
+     Telling such a reader "Not in the library" states the opposite of the
+     truth, so they get what the library does cover instead, by field, and
+     can ask again inside it. */
+  // Only where the question named a material or a form this library holds.
+  // namesSomethingHere alone is one shared word, and "reactor" and "return"
+  // are both titles in here now.
+  if (Object.values(u.facets).some(Boolean)) {
+    const byCat = new Map();
+    for (const c of DATA.concepts || [])
+      byCat.set(c.category, (byCat.get(c.category) || 0) + 1);
+    return { kind: "nearest", question, facets: u.facets, rows: [],
+      entries: [], passages: [], families: [],
+      domains: [...byCat.entries()].map(([name, n]) => ({ name, n }))
+        .filter((d) => d.name).sort((a, b) => b.n - a.n) };
   }
 
   return { kind: "refused", question, reason: "is not covered by the stored papers",
@@ -3324,11 +3583,24 @@ function renderAnswerBody(a) {
   const blocks = [];
 
   if (a.kind === "refused") {
-    blocks.push(`<div class="refusal"><h3>Not in the library</h3>
+    /* "Not in the library" was the heading here, and it read as a door
+       shut in the reader's face for anything the rules could not place.
+       Only questions from outside the subject reach this card now, so it
+       says that, and then says what is inside - by field, counted, from
+       the data rather than from a sentence written once by hand. */
+    const covered = (() => {
+      const by = new Map();
+      for (const c of DATA.concepts || [])
+        if (c.category) by.set(c.category, (by.get(c.category) || 0) + 1);
+      return [...by.entries()].sort((x, y) => y[1] - x[1]);
+    })();
+    blocks.push(`<div class="refusal"><h3>Outside what this covers</h3>
       <p>This question ${esc(a.reason)}. ${esc(a.why)}</p>
-      <p class="dim">The library holds measurements read out of published papers across
-        graphene — batteries, electronics, sensors, membranes, composites, biomedicine and
-        more — alongside definitions from open reference sources.</p>
+      <p class="dim">What is inside: measurements read out of published papers on graphene,
+        alongside ${covered.reduce((n, [, k]) => n + k, 0)} reference entries across
+        ${covered.length} fields${covered.length ? " — " + covered.slice(0, 8)
+          .map(([n]) => esc(n)).join(", ") + " and more" : ""}. Ask inside one of those and
+        the answer comes back with its source.</p>
       ${(() => {
         // Say what is actually about to happen. This used to be decided by
         // whether the agent was reachable, while the handover was decided by
@@ -3472,6 +3744,62 @@ function renderAnswerBody(a) {
     blocks.push(FOLD + `<div class="gap">This figure comes from the formula above, not from any
       paper. The library is used only for the comparison.</div>`);
     return { html: assemble(blocks, a), refs: [] };
+  }
+
+  /* What is held, where nothing held was strong enough to be the answer.
+     The first line says what is missing, so none of this reads as a claim
+     to have answered the question. */
+  if (a.kind === "nearest") {
+    const domains = a.domains || [];
+    const bits = [];
+    if (a.entries.length) bits.push(`${a.entries.length} reference `
+      + `${a.entries.length === 1 ? "entry" : "entries"}`);
+    if (a.passages.length) bits.push(`${a.passages.length} `
+      + `${a.passages.length === 1 ? "paper" : "papers"}`);
+    blocks.push(FOLD + `<div class="prose"><p>${a.field
+      ? `That names a whole field rather than one entry. The library holds
+         ${(DATA.concepts || []).filter((c) => c.category === a.field).length} reference
+         entries under <b>${esc(a.field)}</b>, the ${a.entries.length} broadest of them
+         below, each carrying the source it was taken from. Name one of them, or a
+         property, and the answer gets specific.`
+      : bits.length
+      ? `No measurement was extracted for exactly that question. The library does
+         hold ${esc(bits.join(" and "))} on it, below, and the agent can read
+         further than these rules can.`
+      : `The rules found no close match for that wording. These are the fields the
+         library covers; ask inside one of them, or let the agent take the question
+         as it stands.`}</p></div>`);
+    if (domains.length) {
+      blocks.push(`<div class="card"><h3>What the library covers</h3>
+        <p>${domains.map((d) => `${esc(d.name)} <span class="dim">${d.n}</span>`)
+          .join(" &middot; ")}</p>
+        <p class="sub" style="margin:12px 0 0">Reference entries per field, each one
+          carrying the source it was taken from. Measurements sit alongside them under
+          Properties and Measurements.</p></div>`);
+    }
+    if (a.entries.length) {
+      blocks.push(`<div class="card"><h3>${a.field
+        ? `Entries under ${esc(a.field)}` : "Closest entries in the knowledge base"}</h3>
+        <ul class="abt">${a.entries.map((c) => {
+          const first = String(c.summary || "").split(". ")[0];
+          return `<li><b>${esc(c.title)}</b>${c.category
+            ? ` <span class="dim">&middot; ${esc(c.category)}</span>` : ""}<br>
+            ${esc(first)}${first.endsWith(".") ? "" : "."}
+            ${c.url ? ` <a href="${esc(c.url)}" target="_blank" rel="noopener">source</a>` : ""}
+            </li>`;
+        }).join("")}</ul></div>`);
+    }
+    if (a.families.length) {
+      blocks.push(`<div class="card"><h3>Measured properties that touch this</h3>
+        <p>${a.families.map((f) => `${esc(f.label)} (${f.n || 0})`).join(" &middot; ")}</p>
+        <p class="sub" style="margin:12px 0 0">Ask for one of these by name and the
+          numbers come back with their spread.</p></div>`);
+    }
+    if (a.passages.length) {
+      blocks.push(`<div class="srcs">${a.passages.map((pp) =>
+        passageCard(pp, refForPassage(pp))).join("")}</div>`);
+    }
+    return { html: assemble(blocks, a), refs: refSeq };
   }
 
   if (a.kind === "passages") {
@@ -3846,6 +4174,10 @@ function traceFor(a) {
   else if (a.kind === "passages")
     s.push(["Searching measurements", "no numeric match", "0"],
       ["Reading paper abstracts", "keyword match", ""]);
+  else if (a.kind === "nearest")
+    s.push(["Searching measurements", "no numeric match", "0"],
+      ["Searching the knowledge base", "nearest entries", `${a.entries.length}`],
+      ["Reading paper abstracts", "nearest passages", `${a.passages.length}`]);
   else if (a.kind === "refused")
     s.push(["Searching measurements", "no close match", ""],
       ["Reading paper abstracts", "no close match", ""]);
@@ -4069,6 +4401,11 @@ function worthEscalating(a) {
   // the same papers and writes the answer out of them.
   if (a.kind === "passages") return true;
 
+  // The rules found the neighbourhood but not the answer, which is the
+  // clearest case there is for handing over: the agent reads the same
+  // entries and the same papers and can write the answer out of them.
+  if (a.kind === "nearest") return true;
+
   // Asked for a figure and got a definition, or a table with no figure in it.
   if (a.wanted === "number") {
     if (a.kind === "concept") return true;
@@ -4108,6 +4445,9 @@ function escalationReason(a) {
   }
   if (a.kind === "passages") {
     return "The papers discuss this, but the rules extracted no answer from them.";
+  }
+  if (a.kind === "nearest") {
+    return "The rules found what the library holds nearby, but not the answer itself.";
   }
   if (a.wanted === "number") {
     return "The rules found the subject but not the figure asked for.";
